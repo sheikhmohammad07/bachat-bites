@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { SitePageLoading } from "@/components/site-page-loading";
 import {
   ArrowRight,
   Bell,
@@ -64,7 +66,15 @@ const nextSteps = [
   },
 ];
 
-export default async function OrderSuccessPage({ params }: SuccessPageProps) {
+export default function OrderSuccessPage(props: SuccessPageProps) {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading your order…" />}>
+      <OrderSuccessContent {...props} />
+    </Suspense>
+  );
+}
+
+async function OrderSuccessContent({ params }: SuccessPageProps) {
   const { id } = await params;
   const customerId = await getCurrentCustomerId();
   const order = await getOrderById(customerId, id);

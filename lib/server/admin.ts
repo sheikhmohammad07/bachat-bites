@@ -207,6 +207,7 @@ export async function getAdminOrders(): Promise<AdminOrder[]> {
       ...(status === "flagged" && order.flagReason
         ? { flagReason: order.flagReason }
         : {}),
+      ...(order.refundedAt ? { refunded: true } : {}),
     };
   });
 }
@@ -564,7 +565,7 @@ export async function applyPartnerAction(
   return { ok: true, data: await getAdminPartners() };
 }
 
-const adminOrderActionSchema = z.enum(["cancel", "resolve_flag"]);
+const adminOrderActionSchema = z.enum(["cancel", "resolve_flag", "refund"]);
 export type AdminOrderAction = z.infer<typeof adminOrderActionSchema>;
 
 export async function applyAdminOrderAction(
@@ -582,6 +583,34 @@ export async function applyAdminOrderAction(
   const order = await orders.findOne({ _id: orderId });
   if (!order) return { ok: false, error: "That order no longer exists." };
   const now = new Date();
+
+  if (parsed.data === "refund") {
+    if (order.status !== "collected") {
+      return {
+        ok: false,
+        error: "Only collected orders can receive a goodwill refund.",
+      };
+    }
+    if (order.refundedAt) {
+      return { ok: false, error: "That order has already been refunded." };
+    }
+    await orders.updateOne(
+      { _id: orderId },
+      {
+        $set: {
+          refundedAt: now,
+          refundNote: `Goodwill refund of Rs. ${order.subtotal.toLocaleString("en-US")} issued by admin.`,
+          updatedAt: now,
+        },
+      },
+    );
+    await logActivity(
+      ADMIN_ACTOR,
+      `Issued goodwill refund of Rs. ${order.subtotal.toLocaleString("en-US")} for ${order.code}.`,
+      "good",
+    );
+    return { ok: true, data: await getAdminOrders() };
+  }
 
   if (parsed.data === "resolve_flag") {
     if (!order.flagged) {

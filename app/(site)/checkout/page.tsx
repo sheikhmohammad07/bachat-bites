@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   CheckoutClient,
   type CheckoutProfile,
 } from "@/components/customer/checkout-client";
 import { ArrowLeft, Lock, ShieldCheck } from "@/components/icons";
+import { SitePageLoading } from "@/components/site-page-loading";
 import { getCurrentCustomer } from "@/lib/server/customers";
 
 export const metadata: Metadata = {
@@ -13,7 +15,15 @@ export const metadata: Metadata = {
     "Review your rescue bag, add pickup contact details, choose how to pay and lock in your surplus boxes across Karachi.",
 };
 
-export default async function CheckoutPage() {
+export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading checkout…" />}>
+      <CheckoutPageContent />
+    </Suspense>
+  );
+}
+
+async function CheckoutPageContent() {
   const profile = await getCurrentCustomer();
   const checkoutProfile: CheckoutProfile = {
     name: profile.name,

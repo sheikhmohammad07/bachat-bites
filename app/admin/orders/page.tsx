@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { AdminOrders } from "@/components/admin/admin-orders";
+import { WorkspacePanelLoading } from "@/components/workspace-panel-loading";
+import { requireRole } from "@/lib/server/auth";
+import { getAdminOrders } from "@/lib/server/admin";
 
 export const metadata: Metadata = {
   title: "Live orders",
@@ -8,5 +12,15 @@ export const metadata: Metadata = {
 };
 
 export default function AdminOrdersPage() {
-  return <AdminOrders />;
+  return (
+    <Suspense fallback={<WorkspacePanelLoading label="Loading live orders" />}>
+      <AdminOrdersSection />
+    </Suspense>
+  );
+}
+
+async function AdminOrdersSection() {
+  await requireRole("admin");
+  const orders = await getAdminOrders();
+  return <AdminOrders initialOrders={orders} />;
 }

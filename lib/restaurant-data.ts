@@ -33,6 +33,7 @@ export type PartnerOrder = {
   customerPhone: string;
   listingId: string;
   qty: number;
+  amount?: number;
   pickup: string;
   placedAt: string;
   status: PartnerOrderStatus;
@@ -57,6 +58,7 @@ export type PartnerWorkspace = {
   name: string;
   meta: string;
   initials: string;
+  status: "live" | "pending" | "suspended";
   user: {
     name: string;
     role: string;
@@ -80,6 +82,7 @@ export const partnerWorkspace: PartnerWorkspace = {
   name: "Dastarkhwan Foods",
   meta: "Clifton, Karachi · 2 branches",
   initials: "DF",
+  status: "live",
   user: {
     name: "Usman Tariq",
     role: "Owner · Managing partner",

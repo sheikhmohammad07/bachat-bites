@@ -56,6 +56,8 @@ export type OrderDoc = {
   updatedAt: Date;
   collectedAt?: Date;
   cancelledAt?: Date;
+  refundedAt?: Date;
+  refundNote?: string;
   rating?: number;
   reviewNote?: string;
 };

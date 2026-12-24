@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { OrderDetailClient } from "@/components/customer/order-detail-client";
+import { SitePageLoading } from "@/components/site-page-loading";
 import {
   ArrowLeft,
   Calendar,
@@ -34,7 +36,15 @@ export async function generateMetadata({
   };
 }
 
-export default async function OrderDetailPage({ params }: OrderPageProps) {
+export default function OrderDetailPage(props: OrderPageProps) {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading order…" />}>
+      <OrderDetailContent {...props} />
+    </Suspense>
+  );
+}
+
+async function OrderDetailContent({ params }: OrderPageProps) {
   const { id } = await params;
   const customerId = await getCurrentCustomerId();
   const order = await getOrderById(customerId, id);

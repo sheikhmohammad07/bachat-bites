@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
@@ -28,11 +29,13 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  adminCustomers as seedCustomers,
-  type AdminCustomer,
-  type CustomerStatus,
+import { downloadCsv } from "@/lib/csv";
+import { adminCustomerAction } from "@/app/actions/admin";
+import type {
+  AdminCustomer,
+  CustomerStatus,
 } from "@/lib/admin-data";
+import type { CustomerAction } from "@/lib/server/admin";
 
 const statusMeta: Record<CustomerStatus, { label: string; tone: PillTone }> = {
   active: { label: "Active", tone: "leaf" },
@@ -43,13 +46,20 @@ const statusMeta: Record<CustomerStatus, { label: string; tone: PillTone }> = {
 
 type TabId = "all" | CustomerStatus;
 
-export function AdminCustomers() {
-  const [customers, setCustomers] = useState<AdminCustomer[]>(seedCustomers);
+export function AdminCustomers({
+  initialCustomers,
+}: {
+  initialCustomers: AdminCustomer[];
+}) {
+  const router = useRouter();
+  const [customers, setCustomers] =
+    useState<AdminCustomer[]>(initialCustomers);
   const [tab, setTab] = useState<TabId>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creditedIds, setCreditedIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -80,42 +90,87 @@ export function AdminCustomers() {
   const selected =
     customers.find((customer) => customer.id === selectedId) ?? null;
 
-  const setStatus = (customer: AdminCustomer, status: CustomerStatus) => {
-    setCustomers((prev) =>
-      prev.map((item) =>
-        item.id === customer.id
-          ? {
-              ...item,
-              status,
-              notes:
-                status === "blocked"
-                  ? "Blocked by admin pending manual review."
-                  : status === "active"
-                    ? item.notes?.startsWith("Blocked")
-                      ? undefined
-                      : item.notes
-                    : item.notes,
-            }
-          : item,
-      ),
-    );
-    setSelectedId(null);
-    setToast(
-      status === "blocked"
-        ? `${customer.name} blocked — they can’t reserve boxes until unblocked.`
-        : `${customer.name} unblocked and can rescue boxes again.`,
-    );
+  const setStatus = async (customer: AdminCustomer, status: CustomerStatus) => {
+    if (busy) return;
+    const action: CustomerAction = status === "blocked" ? "block" : "unblock";
+    setBusy(true);
+    try {
+      const result = await adminCustomerAction(customer.id, action);
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setCustomers(result.data);
+      setSelectedId(null);
+      router.refresh();
+      setToast(
+        status === "blocked"
+          ? `${customer.name} blocked — they can’t reserve boxes until unblocked.`
+          : `${customer.name} unblocked and can rescue boxes again.`,
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const sendCredit = (customer: AdminCustomer) => {
-    setCreditedIds((prev) => [...prev, customer.id]);
-    setToast(
-      `Rs 200 goodwill credit added to ${customer.name}’s wallet (demo).`,
-    );
+  const sendCredit = async (customer: AdminCustomer) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await adminCustomerAction(customer.id, "credit");
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setCustomers(result.data);
+      setCreditedIds((prev) =>
+        prev.includes(customer.id) ? prev : [...prev, customer.id],
+      );
+      router.refresh();
+      setToast(`Rs 200 goodwill credit added to ${customer.name}’s wallet.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportFoodies = () => {
+    downloadCsv("bachat-bites-foodies.csv", [
+      [
+        "Name",
+        "Email",
+        "Phone",
+        "Area",
+        "Status",
+        "Orders",
+        "Meals",
+        "Saved (Rs)",
+        "Joined",
+        "Last order",
+        "Favourite kitchen",
+      ],
+      ...customers.map((customer) => [
+        customer.name,
+        customer.email,
+        customer.phone,
+        customer.area,
+        customer.status,
+        customer.orders,
+        customer.meals,
+        customer.saved,
+        customer.joined,
+        customer.lastOrder,
+        customer.favouriteKitchen,
+      ]),
+    ]);
+    setToast(`Exported ${customers.length} foodies to CSV.`);
   };
 
   const totalSaved = customers.reduce((sum, item) => sum + item.saved, 0);
+  const totalOrders = customers.reduce((sum, item) => sum + item.orders, 0);
   const totalMeals = customers.reduce((sum, item) => sum + item.meals, 0);
+  const avgRescues =
+    customers.length === 0 ? 0 : totalOrders / customers.length;
+  const areasCount = new Set(customers.map((item) => item.area)).size;
 
   const tabs = [
     { id: "all", label: "All foodies", count: counts.all },
@@ -147,7 +202,7 @@ export function AdminCustomers() {
         actions={
           <button
             type="button"
-            onClick={() => setToast("Customer list exported as CSV (demo).")}
+            onClick={exportFoodies}
             className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-extrabold text-ink transition-colors hover:bg-saffron"
           >
             <Users className="h-4 w-4" />
@@ -159,24 +214,24 @@ export function AdminCustomers() {
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total foodies"
-          value="3,240"
-          trend="+128 this month"
-          note="across 8 neighbourhoods"
+          value={customers.length}
+          trend={`${counts.new} new`}
+          note={`across ${areasCount} ${areasCount === 1 ? "neighbourhood" : "neighbourhoods"}`}
           icon={Users}
           tint="saffron"
         />
         <StatCard
           label="Rescues per foodie"
-          value="3.9"
-          trend="+0.4 vs last month"
-          note="average monthly orders"
+          value={avgRescues.toFixed(1)}
+          trend={`${totalOrders} rescues logged`}
+          note="all-time average"
           icon={TrendingUp}
           tint="paper"
         />
         <StatCard
           label="At-risk foodies"
-          value="14"
-          trend="No order in 10+ days"
+          value={counts["at-risk"]}
+          trend="Flagged by account status"
           trendTone="chili"
           note="win-back candidates"
           icon={AlertTriangle}
@@ -184,9 +239,13 @@ export function AdminCustomers() {
         />
         <StatCard
           label="Foodie savings"
-          value="Rs 4.2M"
-          trend="Rs 9,450 average"
-          note="vs. menu prices this year"
+          value={`Rs ${formatRs(totalSaved)}`}
+          trend={
+            customers.length > 0
+              ? `Rs ${formatRs(Math.round(totalSaved / customers.length))} average`
+              : "No savings yet"
+          }
+          note="vs. menu prices"
           icon={Wallet}
           tint="ink"
         />
@@ -505,8 +564,9 @@ export function AdminCustomers() {
 
             <p className="flex items-start gap-2 rounded-2xl border-2 border-ink/10 bg-leaf-tint px-4 py-3 text-xs font-semibold leading-relaxed text-leaf-deep">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-              Demo profile — real accounts will link order receipts, support
-              threads and saved payment methods here.
+              Account changes apply immediately. Blocking signs the foodie out
+              of all active sessions so they can’t reserve boxes until
+              unblocked.
             </p>
           </div>
         )}

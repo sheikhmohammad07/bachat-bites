@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Clock,
@@ -26,12 +27,9 @@ import {
   cn,
   type PillTone,
 } from "@/components/dashboard-ui";
-import { formatRs, unsplashPhoto } from "@/lib/data";
-import {
-  partnerListings as seedListings,
-  type ListingStatus,
-  type PartnerListing,
-} from "@/lib/restaurant-data";
+import { formatRs } from "@/lib/data";
+import { apiRequest } from "@/lib/api-client";
+import type { ListingStatus, PartnerListing } from "@/lib/restaurant-data";
 
 const statusMeta: Record<ListingStatus, { label: string; tone: PillTone }> = {
   live: { label: "Live", tone: "leaf" },
@@ -52,29 +50,6 @@ const pickupOptions = [
   "9:00 – 11:00 PM",
   "9:30 – 11:30 PM",
 ];
-
-const cuisineImage: Record<string, { image: string; alt: string }> = {
-  Desi: {
-    image: unsplashPhoto("1631515243349-e0cb75fb8d3a", 600),
-    alt: "A bowl of chicken biryani topped with a chicken leg piece",
-  },
-  BBQ: {
-    image: unsplashPhoto("1555939594-58d7cb561ad1", 600),
-    alt: "Mixed grill platter with seekh kebabs and chicken tikka",
-  },
-  "Fast Food": {
-    image: unsplashPhoto("1606491956689-2ea866880c84", 600),
-    alt: "Soft toasted bun sliders served with spicy curry and lemon",
-  },
-  Bakery: {
-    image: unsplashPhoto("1509440159596-0249088772ff", 600),
-    alt: "Freshly baked artisan sourdough loaves with wheat stalks",
-  },
-  Healthy: {
-    image: unsplashPhoto("1546069901-ba9599a7e63c", 600),
-    alt: "A colourful bowl of grilled chicken, egg, corn and fresh greens",
-  },
-};
 
 const inputClass =
   "h-11 w-full rounded-2xl border-2 border-ink/15 bg-cream px-3.5 text-sm font-semibold text-ink outline-none transition-colors placeholder:font-medium placeholder:text-ink-soft/55 focus:border-ink focus:ring-2 focus:ring-saffron/50";
@@ -113,14 +88,26 @@ function discountOf(price: number, originalPrice: number) {
   return Math.max(0, Math.round((1 - price / originalPrice) * 100));
 }
 
-export function ListingsManager() {
-  const [listings, setListings] = useState<PartnerListing[]>(seedListings);
+type ManagerToast = { message: string; tone: "good" | "warn" };
+
+export function ListingsManager({
+  initialListings,
+  kitchenName,
+  canPublish,
+}: {
+  initialListings: PartnerListing[];
+  kitchenName: string;
+  canPublish: boolean;
+}) {
+  const router = useRouter();
+  const [listings, setListings] = useState<PartnerListing[]>(initialListings);
   const [filter, setFilter] = useState<"all" | ListingStatus>("all");
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState<ModalState>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ManagerToast | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -189,52 +176,50 @@ export function ListingsManager() {
     setError(null);
   };
 
-  const quickAction = (listing: PartnerListing) => {
-    let updated: PartnerListing;
-    let message: string;
-    if (listing.status === "live") {
-      updated = { ...listing, status: "paused" };
-      message = `${listing.title} paused.`;
-    } else if (listing.status === "paused") {
-      if (listing.unitsLeft > 0) {
-        updated = { ...listing, status: "live" };
+  const quickAction = async (listing: PartnerListing) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const data = await apiRequest<{ ok: true; listings: PartnerListing[] }>(
+        "/api/partner/listings",
+        { method: "PATCH", body: { id: listing.id } },
+      );
+      setListings(data.listings);
+      let message: string;
+      if (listing.status === "live") {
+        message = `${listing.title} paused.`;
+      } else if (listing.status === "paused" && listing.unitsLeft > 0) {
         message = `${listing.title} is live again.`;
+      } else if (listing.status === "scheduled") {
+        message = `${listing.title} is now live.`;
       } else {
-        updated = {
-          ...listing,
-          status: "live",
-          unitsLeft: listing.unitsLeft + 5,
-          unitsTotal: listing.unitsTotal + 5,
-        };
         message = `Restocked 5 boxes and set ${listing.title} live.`;
       }
-    } else if (listing.status === "scheduled") {
-      updated = { ...listing, status: "live" };
-      message = `${listing.title} is now live.`;
-    } else {
-      updated = {
-        ...listing,
-        status: "live",
-        unitsLeft: listing.unitsLeft + 5,
-        unitsTotal: listing.unitsTotal + 5,
-      };
-      message = `Restocked 5 boxes and set ${listing.title} live.`;
+      setToast({ message, tone: "good" });
+      router.refresh();
+    } catch (err) {
+      setToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not update that listing. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(false);
     }
-    setListings((prev) =>
-      prev.map((item) => (item.id === listing.id ? updated : item)),
-    );
-    setToast(message);
   };
 
   const quickActionLabel = (status: ListingStatus) => {
     if (status === "live") return "Pause";
     if (status === "paused") return "Go live";
-    if (status === "scheduled") return "Publish now";
+    if (status === "scheduled") return canPublish ? "Publish now" : "Awaiting approval";
     return "Restock +5";
   };
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     const title = form.title.trim();
     const description = form.description.trim();
     const price = Number(form.price);
@@ -271,61 +256,81 @@ export function ListingsManager() {
       return;
     }
 
-    if (modal?.mode === "edit") {
-      const existing = modal.listing;
-      const sold = existing.unitsTotal - existing.unitsLeft;
-      const newLeft = Math.max(0, unitsTotal - sold);
-      let nextStatus = existing.status;
-      if (existing.status === "live" && newLeft === 0) nextStatus = "sold_out";
-      if (existing.status === "sold_out" && newLeft > 0) nextStatus = "live";
-      const updated: PartnerListing = {
-        ...existing,
-        title,
-        cuisine: form.cuisine,
-        description,
-        price,
-        originalPrice,
-        unitsTotal,
-        unitsLeft: newLeft,
-        pickup: form.pickup,
-        status: nextStatus,
-      };
-      setListings((prev) =>
-        prev.map((item) => (item.id === existing.id ? updated : item)),
-      );
-      setToast(`${title} updated.`);
-    } else {
-      const photo = cuisineImage[form.cuisine] ?? cuisineImage.Desi;
-      const created: PartnerListing = {
-        id: `listing-${Date.now()}`,
-        title,
-        cuisine: form.cuisine,
-        description,
-        image: photo.image,
-        imageAlt: `${title} — surplus box from Dastarkhwan Foods`,
-        price,
-        originalPrice,
-        unitsTotal,
-        unitsLeft: unitsTotal,
-        pickup: form.pickup,
-        status: form.publishNow ? "live" : "scheduled",
-      };
-      setListings((prev) => [created, ...prev]);
-      setToast(
-        form.publishNow
-          ? `${title} is live for Karachi foodies.`
-          : `${title} saved and scheduled.`,
-      );
-    }
-    setModal(null);
+    const editingId = modal?.mode === "edit" ? modal.listing.id : undefined;
+    const publishNow = canPublish && form.publishNow;
+    setBusy(true);
     setError(null);
+    try {
+      const data = await apiRequest<{ ok: true; listings: PartnerListing[] }>(
+        "/api/partner/listings",
+        {
+          method: "POST",
+          body: {
+            ...(editingId ? { id: editingId } : {}),
+            title,
+            cuisine: form.cuisine,
+            description,
+            price,
+            originalPrice,
+            unitsTotal,
+            pickup: form.pickup,
+            publishNow,
+          },
+        },
+      );
+      setListings(data.listings);
+      if (editingId) {
+        setToast({ message: `${title} updated.`, tone: "good" });
+      } else if (publishNow) {
+        setToast({
+          message: `${title} is live for Karachi foodies.`,
+          tone: "good",
+        });
+      } else if (!canPublish) {
+        setToast({
+          message: `${title} saved — it goes live once your kitchen is approved.`,
+          tone: "good",
+        });
+      } else {
+        setToast({ message: `${title} saved and scheduled.`, tone: "good" });
+      }
+      setModal(null);
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not save that listing. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmDelete = () => {
-    if (modal?.mode !== "delete") return;
-    setListings((prev) => prev.filter((item) => item.id !== modal.listing.id));
-    setToast(`${modal.listing.title} deleted.`);
-    setModal(null);
+  const confirmDelete = async () => {
+    if (modal?.mode !== "delete" || busy) return;
+    const target = modal.listing;
+    setBusy(true);
+    try {
+      const data = await apiRequest<{ ok: true; listings: PartnerListing[] }>(
+        `/api/partner/listings?id=${encodeURIComponent(target.id)}`,
+        { method: "DELETE" },
+      );
+      setListings(data.listings);
+      setToast({ message: `${target.title} deleted.`, tone: "good" });
+      setModal(null);
+      router.refresh();
+    } catch (err) {
+      setToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not delete that listing. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const formDiscount = discountOf(
@@ -512,9 +517,10 @@ export function ListingsManager() {
                   <div className="mt-4 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-ink/10 pt-4">
                     <button
                       type="button"
-                      onClick={() => quickAction(listing)}
+                      onClick={() => void quickAction(listing)}
+                      disabled={busy}
                       className={cn(
-                        "inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border-2 border-ink px-4 font-display text-xs font-extrabold transition-colors",
+                        "inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border-2 border-ink px-4 font-display text-xs font-extrabold transition-colors disabled:opacity-50",
                         listing.status === "live"
                           ? "bg-paper text-ink hover:bg-chili-soft"
                           : "bg-saffron text-ink hover:bg-paper",
@@ -554,7 +560,7 @@ export function ListingsManager() {
         title={
           modal?.mode === "edit" ? "Tune today’s box" : "List today’s surplus"
         }
-        description="Foodies see this exactly as you write it. Keep it clear, appetising and priced to sell."
+        description={`Foodies see this exactly as you write it under ${kitchenName}. Keep it clear, appetising and priced to sell.`}
         size="lg"
         footer={
           <>
@@ -568,9 +574,14 @@ export function ListingsManager() {
             <button
               type="submit"
               form="listing-form"
-              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-sm font-extrabold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
+              disabled={busy}
+              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-sm font-extrabold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:opacity-50"
             >
-              {modal?.mode === "edit" ? "Save changes" : "Publish listing"}
+              {modal?.mode === "edit"
+                ? "Save changes"
+                : canPublish
+                  ? "Publish listing"
+                  : "Save listing"}
             </button>
           </>
         }
@@ -727,30 +738,38 @@ export function ListingsManager() {
             </div>
           </div>
 
-          {modal?.mode === "create" && (
-            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-ink/10 bg-cream px-4 py-3">
-              <input
-                type="checkbox"
-                checked={form.publishNow}
-                onChange={(event) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    publishNow: event.target.checked,
-                  }))
-                }
-                className="mt-0.5 h-4.5 w-4.5 accent-[#1b6b4a]"
-              />
-              <span>
-                <span className="block text-sm font-extrabold">
-                  Publish to foodies right away
+          {modal?.mode === "create" &&
+            (canPublish ? (
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-ink/10 bg-cream px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={form.publishNow}
+                  onChange={(event) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      publishNow: event.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-4.5 w-4.5 accent-[#1b6b4a]"
+                />
+                <span>
+                  <span className="block text-sm font-extrabold">
+                    Publish to foodies right away
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft">
+                    Uncheck to save it as scheduled — you can publish it from
+                    your listings whenever you’re ready.
+                  </span>
                 </span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft">
-                  Uncheck to save it as scheduled — you can publish it from
-                  your listings whenever you’re ready.
-                </span>
-              </span>
-            </label>
-          )}
+              </label>
+            ) : (
+              <p className="flex items-start gap-2.5 rounded-2xl border-2 border-ink/10 bg-saffron-soft px-4 py-3 text-xs font-semibold leading-relaxed text-ink">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                Your kitchen is awaiting verification. New boxes are saved in
+                scheduled mode and go live for foodies as soon as an admin
+                approves your application.
+              </p>
+            ))}
 
           {error && (
             <p
@@ -782,8 +801,9 @@ export function ListingsManager() {
             </button>
             <button
               type="button"
-              onClick={confirmDelete}
-              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-chili px-5 font-display text-sm font-extrabold text-cream transition-colors hover:bg-ink"
+              onClick={() => void confirmDelete()}
+              disabled={busy}
+              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-chili px-5 font-display text-sm font-extrabold text-cream transition-colors hover:bg-ink disabled:opacity-50"
             >
               <Trash className="h-4 w-4" />
               Delete listing
@@ -803,7 +823,11 @@ export function ListingsManager() {
       </Modal>
 
       {toast && (
-        <Toast message={toast} tone="good" onClose={() => setToast(null)} />
+        <Toast
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   );

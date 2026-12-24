@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
@@ -27,14 +28,13 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  partnerListings as seedListings,
-  partnerOrders as seedOrders,
-  partnerWeeklyBars,
-  partnerWorkspace,
-  type PartnerListing,
-  type PartnerOrder,
-  type PartnerOrderStatus,
+import { apiRequest } from "@/lib/api-client";
+import type {
+  PartnerListing,
+  PartnerOrder,
+  PartnerOrderStatus,
+  PartnerWorkspace,
+  WeeklyBar,
 } from "@/lib/restaurant-data";
 
 const orderStatusMeta: Record<
@@ -65,28 +65,32 @@ const listingActionLabel: Record<PartnerListing["status"], string> = {
   sold_out: "Restock +5",
 };
 
-function nextListingStatus(listing: PartnerListing): PartnerListing {
-  if (listing.status === "live") return { ...listing, status: "paused" };
-  if (listing.status === "paused")
-    return {
-      ...listing,
-      status: listing.unitsLeft > 0 ? "live" : "sold_out",
-    };
-  if (listing.status === "scheduled") return { ...listing, status: "live" };
-  return {
-    ...listing,
-    status: "live",
-    unitsLeft: listing.unitsLeft + 5,
-    unitsTotal: listing.unitsTotal + 5,
-  };
-}
+type OverviewToast = { message: string; tone: "good" | "warn" };
 
-export function RestaurantOverview() {
-  const [listings, setListings] = useState(seedListings);
-  const [orders, setOrders] = useState(seedOrders);
-  const [toast, setToast] = useState<string | null>(null);
+export function RestaurantOverview({
+  initialWorkspace,
+  initialListings,
+  initialOrders,
+  weeklyBars,
+  todayLabel,
+}: {
+  initialWorkspace: PartnerWorkspace;
+  initialListings: PartnerListing[];
+  initialOrders: PartnerOrder[];
+  weeklyBars: WeeklyBar[];
+  todayLabel: string;
+}) {
+  const router = useRouter();
+  const [workspace] = useState(initialWorkspace);
+  const [listings, setListings] = useState(initialListings);
+  const [orders, setOrders] = useState(initialOrders);
+  const [toast, setToast] = useState<OverviewToast | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const listingById = new Map(listings.map((listing) => [listing.id, listing]));
+  const listingById = useMemo(
+    () => new Map(listings.map((listing) => [listing.id, listing])),
+    [listings],
+  );
   const liveListings = listings.filter((listing) => listing.status === "live");
   const activeOrders = orders.filter(
     (order) =>
@@ -98,21 +102,103 @@ export function RestaurantOverview() {
   const readyCount = orders.filter((order) => order.status === "ready").length;
   const tonightBoxes = activeOrders.reduce((sum, order) => sum + order.qty, 0);
 
-  const toggleListing = (listing: PartnerListing) => {
-    const updated = nextListingStatus(listing);
-    setListings((prev) =>
-      prev.map((item) => (item.id === listing.id ? updated : item)),
+  const weeklyTotal = weeklyBars.reduce((sum, bar) => sum + bar.amount, 0);
+  const peakIndex = weeklyBars.reduce(
+    (best, bar, index) => (bar.amount > weeklyBars[best].amount ? index : best),
+    0,
+  );
+  const weeklyBoxes = orders
+    .filter((order) => order.status === "collected")
+    .reduce((sum, order) => sum + order.qty, 0);
+  const avgPerBox = weeklyBoxes > 0 ? Math.round(weeklyTotal / weeklyBoxes) : 0;
+  const unitsTotal = listings.reduce(
+    (sum, listing) => sum + listing.unitsTotal,
+    0,
+  );
+  const unitsSold = listings.reduce(
+    (sum, listing) => sum + (listing.unitsTotal - listing.unitsLeft),
+    0,
+  );
+  const sellThrough =
+    unitsTotal > 0 ? Math.round((unitsSold / unitsTotal) * 100) : 0;
+  const customerCounts = new Map<string, number>();
+  for (const order of orders) {
+    customerCounts.set(
+      order.customer,
+      (customerCounts.get(order.customer) ?? 0) + 1,
     );
-    if (listing.status === "live") {
-      setToast(`${listing.title} paused — foodies can’t reserve it right now.`);
-    } else if (listing.status === "sold_out") {
-      setToast(`5 more ${listing.title} boxes added and live.`);
-    } else {
-      setToast(`${listing.title} is live for Karachi foodies.`);
+  }
+  const repeatOrders = orders.filter(
+    (order) => (customerCounts.get(order.customer) ?? 0) > 1,
+  ).length;
+  const repeatShare =
+    orders.length > 0 ? Math.round((repeatOrders / orders.length) * 100) : 0;
+  const wasteKg = Math.round(weeklyBoxes * 0.9);
+  const co2Kg = Math.round(wasteKg * 2.5);
+  const treeMonths = Math.max(1, Math.round(co2Kg / 24));
+  const uniqueFoodies = customerCounts.size;
+
+  const pickupWindows = useMemo(() => {
+    const slots = new Map<
+      string,
+      { window: string; label: string; count: number }
+    >();
+    for (const listing of listings) {
+      if (!slots.has(listing.pickup)) {
+        slots.set(listing.pickup, {
+          window: listing.pickup,
+          label: listing.title,
+          count: 0,
+        });
+      }
+    }
+    for (const order of activeOrders) {
+      const slot = slots.get(order.pickup);
+      if (slot) slot.count += 1;
+    }
+    return Array.from(slots.values()).slice(0, 4);
+  }, [listings, activeOrders]);
+
+  const toggleListing = async (listing: PartnerListing) => {
+    if (busy) return;
+    setBusy(listing.id);
+    try {
+      const data = await apiRequest<{ ok: true; listings: PartnerListing[] }>(
+        "/api/partner/listings",
+        { method: "PATCH", body: { id: listing.id } },
+      );
+      setListings(data.listings);
+      if (listing.status === "live") {
+        setToast({
+          message: `${listing.title} paused — foodies can’t reserve it right now.`,
+          tone: "good",
+        });
+      } else if (listing.status === "sold_out") {
+        setToast({
+          message: `5 more ${listing.title} boxes added and live.`,
+          tone: "good",
+        });
+      } else {
+        setToast({
+          message: `${listing.title} is live for Karachi foodies.`,
+          tone: "good",
+        });
+      }
+      router.refresh();
+    } catch (error) {
+      setToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not update that listing. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(null);
     }
   };
 
-  const advanceOrder = (order: PartnerOrder) => {
+  const advanceOrder = async (order: PartnerOrder) => {
     const listing = listingById.get(order.listingId);
     const nextStatus: PartnerOrderStatus | null =
       order.status === "new"
@@ -122,19 +208,36 @@ export function RestaurantOverview() {
           : order.status === "ready"
             ? "collected"
             : null;
-    if (!nextStatus) return;
-    setOrders((prev) =>
-      prev.map((item) =>
-        item.id === order.id ? { ...item, status: nextStatus } : item,
-      ),
-    );
-    const label =
-      nextStatus === "preparing"
-        ? "is being packed"
-        : nextStatus === "ready"
-          ? "is ready for pickup"
-          : "marked as collected";
-    setToast(`${order.code}${listing ? ` · ${listing.title}` : ""} ${label}.`);
+    if (!nextStatus || busy) return;
+    setBusy(order.id);
+    try {
+      const data = await apiRequest<{ ok: true; orders: PartnerOrder[] }>(
+        `/api/partner/orders/${order.id}`,
+        { method: "PATCH", body: { status: nextStatus } },
+      );
+      setOrders(data.orders);
+      const label =
+        nextStatus === "preparing"
+          ? "is being packed"
+          : nextStatus === "ready"
+            ? "is ready for pickup"
+            : "marked as collected";
+      setToast({
+        message: `${order.code}${listing ? ` · ${listing.title}` : ""} ${label}.`,
+        tone: "good",
+      });
+      router.refresh();
+    } catch (error) {
+      setToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not update that order. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
@@ -144,10 +247,10 @@ export function RestaurantOverview() {
         <div className="max-w-2xl">
           <p className="eyebrow text-leaf">
             <span className="h-2 w-2 rounded-full bg-leaf motion-safe:animate-pulse" />
-            Partner dashboard · Friday, 25 Dec
+            Partner dashboard · {todayLabel}
           </p>
           <h1 className="mt-2.5 font-display text-3xl font-extrabold leading-[1.05] tracking-tight sm:text-4xl">
-            Salaam, Usman.{" "}
+            Salaam, {workspace.user.name.split(" ")[0]}.{" "}
             <span className="font-serif text-[1.08em] font-medium italic text-leaf">
               Tonight’s surplus is moving.
             </span>
@@ -185,33 +288,33 @@ export function RestaurantOverview() {
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Recovered this week"
-          value={`Rs ${formatRs(18400)}`}
-          trend="+23% vs last week"
-          note="Mon–Sun"
+          value={`Rs ${formatRs(weeklyTotal)}`}
+          trend={`Peak ${weeklyBars[peakIndex]?.day ?? "—"}`}
+          note="Last 7 days"
           icon={Wallet}
           tint="saffron"
         />
         <StatCard
           label="Boxes rescued"
-          value="42"
-          trend="+8 vs last week"
-          note="this week"
+          value={weeklyBoxes}
+          trend="Collected orders"
+          note="across your kitchen"
           icon={Leaf}
           tint="paper"
         />
         <StatCard
           label="Waste diverted"
-          value="38 kg"
-          trend="2.4 kg today"
-          note="≈ 95 kg CO₂e avoided"
+          value={`${wasteKg} kg`}
+          trend={`${co2Kg} kg CO₂e avoided`}
+          note="estimated from rescued boxes"
           icon={Globe}
           tint="leaf"
         />
         <StatCard
           label="Ready to withdraw"
-          value={`Rs ${formatRs(partnerWorkspace.availableBalance)}`}
-          trend="Settles tomorrow"
-          note="11:00 AM · Meezan •••• 4821"
+          value={`Rs ${formatRs(workspace.availableBalance)}`}
+          trend={workspace.nextPayout}
+          note={`${workspace.payoutAccount.bank} •••• ${workspace.payoutAccount.last4}`}
           icon={TrendingUp}
           tint="ink"
         />
@@ -223,20 +326,20 @@ export function RestaurantOverview() {
           {/* Revenue chart */}
           <Panel
             title="Recovered this week"
-            description="Daily sales from rescued boxes · peak on Saturday"
+            description={`Daily sales from rescued boxes · peak on ${weeklyBars[peakIndex]?.day ?? "—"}`}
             action={
               <Pill tone="leaf-soft">
                 <TrendingUp className="h-3.5 w-3.5" />
-                Rs 18,400 total
+                Rs {formatRs(weeklyTotal)} total
               </Pill>
             }
           >
             <div className="rounded-2xl border-2 border-ink/10 bg-cream p-4 sm:p-5">
               <BarChart
-                data={partnerWeeklyBars}
-                highlightIndex={5}
+                data={weeklyBars}
+                highlightIndex={peakIndex}
                 heightClass="h-40"
-                ariaLabel="Bar chart of recovered revenue by day, peaking Saturday at Rs 18,400"
+                ariaLabel={`Bar chart of recovered revenue by day, peaking at Rs ${formatRs(weeklyBars[peakIndex]?.amount ?? 0)}`}
               />
             </div>
             <div className="mt-4 grid grid-cols-3 gap-3 text-center">
@@ -245,7 +348,7 @@ export function RestaurantOverview() {
                   Avg. per box
                 </p>
                 <p className="mt-0.5 font-display text-lg font-extrabold">
-                  Rs. 438
+                  Rs. {formatRs(avgPerBox)}
                 </p>
               </div>
               <div className="rounded-xl border-2 border-ink/10 bg-cream px-2 py-2.5">
@@ -253,7 +356,7 @@ export function RestaurantOverview() {
                   Sell-through
                 </p>
                 <p className="mt-0.5 font-display text-lg font-extrabold">
-                  91%
+                  {sellThrough}%
                 </p>
               </div>
               <div className="rounded-xl border-2 border-ink/10 bg-cream px-2 py-2.5">
@@ -261,7 +364,7 @@ export function RestaurantOverview() {
                   Repeat foodies
                 </p>
                 <p className="mt-0.5 font-display text-lg font-extrabold">
-                  38%
+                  {repeatShare}%
                 </p>
               </div>
             </div>
@@ -330,7 +433,8 @@ export function RestaurantOverview() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => toggleListing(listing)}
+                      onClick={() => void toggleListing(listing)}
+                      disabled={busy === listing.id}
                       className={cn(
                         "inline-flex h-9 shrink-0 items-center justify-center rounded-full border-2 border-ink px-3.5 font-display text-xs font-extrabold transition-colors",
                         listing.status === "live"
@@ -372,7 +476,6 @@ export function RestaurantOverview() {
                 {activeOrders.slice(0, 4).map((order) => {
                   const listing = listingById.get(order.listingId);
                   const meta = orderStatusMeta[order.status];
-                  if (!listing) return null;
                   const actionLabel =
                     order.status === "new"
                       ? "Start packing"
@@ -393,14 +496,18 @@ export function RestaurantOverview() {
                             <Pill tone={meta.tone}>{meta.label}</Pill>
                           </p>
                           <p className="mt-1 truncate text-sm font-bold">
-                            {order.qty} × {listing.title}
+                            {order.qty} × {listing?.title ?? "Surplus box"}
                           </p>
                           <p className="mt-0.5 text-[0.7rem] font-semibold text-ink-soft">
                             {order.customer} · Pickup {order.pickup}
                           </p>
                         </div>
                         <span className="shrink-0 font-display text-sm font-extrabold">
-                          Rs. {formatRs(listing.price * order.qty)}
+                          Rs.{" "}
+                          {formatRs(
+                            order.amount ??
+                              (listing ? listing.price * order.qty : 0),
+                          )}
                         </span>
                       </div>
                       <div className="mt-3 flex items-center justify-between gap-3">
@@ -410,8 +517,9 @@ export function RestaurantOverview() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => advanceOrder(order)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3 font-display text-[0.68rem] font-extrabold text-cream transition-colors hover:bg-leaf"
+                          onClick={() => void advanceOrder(order)}
+                          disabled={busy === order.id}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3 font-display text-[0.68rem] font-extrabold text-cream transition-colors hover:bg-leaf disabled:opacity-50"
                         >
                           <Check className="h-3.5 w-3.5" strokeWidth={2.8} />
                           {actionLabel}
@@ -439,11 +547,12 @@ export function RestaurantOverview() {
                 <Pill tone="saffron">Daily</Pill>
               </div>
               <p className="mt-3 font-display text-3xl font-extrabold tracking-tight">
-                Rs {formatRs(partnerWorkspace.availableBalance)}
+                Rs {formatRs(workspace.availableBalance)}
               </p>
               <p className="mt-1 text-xs font-semibold text-cream/60">
-                Arrives {partnerWorkspace.nextPayout.toLowerCase()} in Meezan
-                Bank •••• {partnerWorkspace.payoutAccount.last4}
+                Arrives {workspace.nextPayout.toLowerCase()} in{" "}
+                {workspace.payoutAccount.bank} ••••{" "}
+                {workspace.payoutAccount.last4}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <div className="rounded-xl border-2 border-cream/15 bg-cream/[0.06] px-3 py-2.5">
@@ -451,7 +560,7 @@ export function RestaurantOverview() {
                     Pending clearance
                   </p>
                   <p className="mt-0.5 font-display text-base font-extrabold">
-                    Rs {formatRs(partnerWorkspace.pendingClearance)}
+                    Rs {formatRs(workspace.pendingClearance)}
                   </p>
                 </div>
                 <div className="rounded-xl border-2 border-cream/15 bg-cream/[0.06] px-3 py-2.5">
@@ -459,7 +568,7 @@ export function RestaurantOverview() {
                     Lifetime recovered
                   </p>
                   <p className="mt-0.5 font-display text-base font-extrabold">
-                    Rs {formatRs(partnerWorkspace.lifetimeRecovered)}
+                    Rs {formatRs(workspace.lifetimeRecovered)}
                   </p>
                 </div>
               </div>
@@ -488,33 +597,17 @@ export function RestaurantOverview() {
           }
         >
           <ol className="relative space-y-3 before:absolute before:bottom-3 before:left-[13px] before:top-3 before:w-0.5 before:bg-ink/10">
-            {[
-              {
-                window: "6:00 – 9:00 PM",
-                label: "Cake & bake boxes",
-                count: orders.filter((o) => o.pickup === "6:00 – 9:00 PM").length,
-              },
-              {
-                window: "7:00 – 9:00 PM",
-                label: "Bun & curry combo",
-                count: orders.filter((o) => o.pickup === "7:00 – 9:00 PM").length,
-              },
-              {
-                window: "8:30 – 10:30 PM",
-                label: "Naan, karahi & samosa",
-                count: orders.filter((o) => o.pickup === "8:30 – 10:30 PM").length,
-              },
-              {
-                window: "9:00 – 11:00 PM",
-                label: "Chicken biryani jumbo",
-                count: orders.filter((o) => o.pickup === "9:00 – 11:00 PM").length,
-              },
-            ].map((slot, index) => (
+            {pickupWindows.length === 0 && (
+              <li className="rounded-2xl border-2 border-dashed border-ink/20 bg-cream px-4 py-5 text-center text-sm font-semibold text-ink-soft">
+                Add a listing to see tonight’s pickup windows.
+              </li>
+            )}
+            {pickupWindows.map((slot, index) => (
               <li key={slot.window} className="relative flex gap-3.5">
                 <span
                   className={cn(
                     "z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-ink font-display text-[0.65rem] font-extrabold",
-                    index === 1
+                    index === 0
                       ? "bg-saffron text-ink"
                       : "bg-paper text-ink",
                   )}
@@ -556,9 +649,9 @@ export function RestaurantOverview() {
             </h2>
             <dl className="mt-5 grid grid-cols-3 gap-3">
               {[
-                { value: "42", label: "Boxes rescued" },
-                { value: "38 kg", label: "Waste diverted" },
-                { value: "18", label: "New foodies" },
+                { value: `${weeklyBoxes}`, label: "Boxes rescued" },
+                { value: `${wasteKg} kg`, label: "Waste diverted" },
+                { value: `${uniqueFoodies}`, label: "Foodies served" },
               ].map((stat) => (
                 <div
                   key={stat.label}
@@ -580,18 +673,18 @@ export function RestaurantOverview() {
               <p className="text-xs font-semibold leading-relaxed text-cream/70">
                 That’s about{" "}
                 <span className="font-extrabold text-cream">
-                  Rs 18,400 recovered
+                  Rs {formatRs(weeklyTotal)} recovered
                 </span>{" "}
                 and{" "}
                 <span className="font-extrabold text-cream">
-                  95 kg CO₂e avoided
+                  {co2Kg} kg CO₂e avoided
                 </span>{" "}
-                — roughly 4 tree-months. Keep it up, chef.
+                — roughly {treeMonths} tree-months. Keep it up, chef.
               </p>
             </div>
             <p className="mt-4 flex items-center gap-2 text-[0.68rem] font-semibold text-cream/45">
               <Store className="h-3.5 w-3.5 text-saffron" />
-              {partnerWorkspace.name} · {partnerWorkspace.meta}
+              {workspace.name} · {workspace.meta}
             </p>
           </div>
         </Panel>
@@ -599,8 +692,8 @@ export function RestaurantOverview() {
 
       {toast && (
         <Toast
-          message={toast}
-          tone="good"
+          message={toast.message}
+          tone={toast.tone}
           onClose={() => setToast(null)}
         />
       )}

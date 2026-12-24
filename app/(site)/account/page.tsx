@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { DealCard } from "@/components/deal-card";
+import { SitePageLoading } from "@/components/site-page-loading";
 import {
   ArrowRight,
   Bag,
@@ -242,7 +244,15 @@ function RecentRescueRow({ order }: { order: CustomerOrder }) {
   );
 }
 
-export default async function AccountPage() {
+export default function AccountPage() {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading your dashboard…" />}>
+      <AccountPageContent />
+    </Suspense>
+  );
+}
+
+async function AccountPageContent() {
   const customerId = await getCurrentCustomerId();
   const [profile, history, deals] = await Promise.all([
     getCurrentCustomer(),

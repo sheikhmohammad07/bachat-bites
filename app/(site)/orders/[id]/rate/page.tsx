@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 import { OrderRateClient } from "@/components/customer/order-rate-client";
+import { SitePageLoading } from "@/components/site-page-loading";
 import { ArrowLeft, Star } from "@/components/icons";
 import { getCurrentCustomerId } from "@/lib/server/customers";
 import { getOrderById } from "@/lib/server/orders";
@@ -25,7 +27,15 @@ export async function generateMetadata({
   };
 }
 
-export default async function RateOrderPage({ params }: RatePageProps) {
+export default function RateOrderPage(props: RatePageProps) {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading your order…" />}>
+      <RateOrderContent {...props} />
+    </Suspense>
+  );
+}
+
+async function RateOrderContent({ params }: RatePageProps) {
   const { id } = await params;
   const customerId = await getCurrentCustomerId();
   const order = await getOrderById(customerId, id);

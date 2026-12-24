@@ -294,6 +294,7 @@ export type AdminOrder = {
   pickup: string;
   payment: "Pay at pickup" | "Paid online";
   flagReason?: string;
+  refunded?: boolean;
 };
 
 export const adminOrders: AdminOrder[] = [

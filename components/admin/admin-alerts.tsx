@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -23,14 +24,15 @@ import {
   Toast,
   type PillTone,
 } from "@/components/dashboard-ui";
-import {
-  adminActivityLog,
-  adminAlerts as seedAlerts,
-  type AdminAlert,
-  type AlertCategory,
-  type AlertSeverity,
-  type AlertStatus,
+import { adminAlertAction } from "@/app/actions/admin";
+import type {
+  AdminActivity,
+  AdminAlert,
+  AlertCategory,
+  AlertSeverity,
+  AlertStatus,
 } from "@/lib/admin-data";
+import type { AlertAction } from "@/lib/server/admin";
 
 const severityMeta: Record<
   AlertSeverity,
@@ -60,14 +62,22 @@ const statusMeta: Record<AlertStatus, { label: string; tone: PillTone }> = {
 
 type TabId = "open" | "investigating" | "resolved" | "all";
 
-export function AdminAlerts() {
-  const [alerts, setAlerts] = useState<AdminAlert[]>(seedAlerts);
+export function AdminAlerts({
+  initialAlerts,
+  activity,
+}: {
+  initialAlerts: AdminAlert[];
+  activity: AdminActivity[];
+}) {
+  const router = useRouter();
+  const [alerts, setAlerts] = useState<AdminAlert[]>(initialAlerts);
   const [tab, setTab] = useState<TabId>("open");
   const [category, setCategory] = useState<"all" | AlertCategory>("all");
   const [query, setQuery] = useState("");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -101,53 +111,62 @@ export function AdminAlerts() {
   }, [alerts, tab, category, query]);
 
   const resolving = alerts.find((alert) => alert.id === resolvingId) ?? null;
+  const openSafety = alerts.filter(
+    (alert) => alert.category === "safety" && alert.status !== "resolved",
+  );
 
-  const startInvestigating = (alert: AdminAlert) => {
-    setAlerts((prev) =>
-      prev.map((item) =>
-        item.id === alert.id
-          ? { ...item, status: "investigating", assignee: item.assignee ?? "You (Admin)" }
-          : item,
-      ),
-    );
-    setToast(`${alert.title} — moved to investigating. Payouts frozen if needed.`);
+  const runAction = async (
+    alert: AdminAlert,
+    action: AlertAction,
+    message: string,
+    note?: string,
+  ) => {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      const result = await adminAlertAction(alert.id, action, note);
+      if (!result.ok) {
+        setToast(result.error);
+        return false;
+      }
+      setAlerts(result.data);
+      router.refresh();
+      setToast(message);
+      return true;
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const startInvestigating = (alert: AdminAlert) =>
+    runAction(
+      alert,
+      "investigate",
+      `${alert.title} — moved to investigating. Payouts frozen if needed.`,
+    );
 
   const openResolve = (alert: AdminAlert) => {
     setResolvingId(alert.id);
     setResolutionNote("");
   };
 
-  const confirmResolve = () => {
+  const confirmResolve = async () => {
     if (!resolving) return;
     const note = resolutionNote.trim() || "Resolved by admin after review.";
-    setAlerts((prev) =>
-      prev.map((item) =>
-        item.id === resolving.id
-          ? {
-              ...item,
-              status: "resolved",
-              resolution: note,
-              assignee: item.assignee ?? "You (Admin)",
-            }
-          : item,
-      ),
+    const ok = await runAction(
+      resolving,
+      "resolve",
+      `${resolving.title} resolved and logged.`,
+      note,
     );
-    setResolvingId(null);
-    setResolutionNote("");
-    setToast(`${resolving.title} resolved and logged.`);
+    if (ok) {
+      setResolvingId(null);
+      setResolutionNote("");
+    }
   };
 
-  const reopen = (alert: AdminAlert) => {
-    setAlerts((prev) =>
-      prev.map((item) =>
-        item.id === alert.id
-          ? { ...item, status: "open", resolution: undefined }
-          : item,
-      ),
-    );
-    setToast(`${alert.title} reopened for review.`);
-  };
+  const reopen = (alert: AdminAlert) =>
+    runAction(alert, "reopen", `${alert.title} reopened for review.`);
 
   const tabs = [
     { id: "open", label: "Open", count: counts.open, tone: "chili" as const },
@@ -218,11 +237,17 @@ export function AdminAlerts() {
           tint="leaf"
         />
         <StatCard
-          label="Safety reports today"
-          value="1"
-          trend="Payout auto-held"
-          trendTone="chili"
-          note="Grill Point · BB-4814"
+          label="Open safety reports"
+          value={openSafety.length}
+          trend={
+            openSafety.length > 0 ? "Payout auto-held" : "No active reports"
+          }
+          trendTone={openSafety.length > 0 ? "chili" : "leaf"}
+          note={
+            openSafety[0]
+              ? `${openSafety[0].partner ?? "Marketplace"}${openSafety[0].orderCode ? ` · ${openSafety[0].orderCode}` : ""}`
+              : "Trust & safety clear"
+          }
           icon={ShieldCheck}
           tint="ink"
         />
@@ -497,28 +522,34 @@ export function AdminAlerts() {
               </Pill>
             </div>
             <ol className="mt-4 space-y-3.5">
-              {adminActivityLog.map((item) => (
-                <li key={item.id} className="flex gap-3">
-                  <span
-                    className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-ink ${
-                      item.tone === "warn"
-                        ? "bg-chili"
-                        : item.tone === "good"
-                          ? "bg-leaf"
-                          : "bg-saffron"
-                    }`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold leading-relaxed text-ink">
-                      <span className="font-extrabold">{item.actor}</span>{" "}
-                      {item.action}
-                    </p>
-                    <p className="mt-0.5 text-[0.62rem] font-bold uppercase tracking-wider text-ink-soft/60">
-                      {item.time}
-                    </p>
-                  </div>
+              {activity.length === 0 ? (
+                <li className="rounded-2xl border-2 border-dashed border-cream/15 bg-cream/[0.06] px-3.5 py-4 text-xs font-semibold leading-relaxed text-cream/65">
+                  No ops activity yet. Alert actions will be logged here.
                 </li>
-              ))}
+              ) : (
+                activity.map((item) => (
+                  <li key={item.id} className="flex gap-3">
+                    <span
+                      className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-ink ${
+                        item.tone === "warn"
+                          ? "bg-chili"
+                          : item.tone === "good"
+                            ? "bg-leaf"
+                            : "bg-saffron"
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold leading-relaxed text-ink">
+                        <span className="font-extrabold">{item.actor}</span>{" "}
+                        {item.action}
+                      </p>
+                      <p className="mt-0.5 text-[0.62rem] font-bold uppercase tracking-wider text-ink-soft/60">
+                        {item.time}
+                      </p>
+                    </div>
+                  </li>
+                ))
+              )}
             </ol>
           </section>
         </div>

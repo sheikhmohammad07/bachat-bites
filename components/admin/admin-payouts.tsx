@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,11 +26,16 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
+import { downloadCsv } from "@/lib/csv";
 import {
-  adminSettlements as seedSettlements,
-  type AdminSettlement,
-  type SettlementStatus,
+  adminSettlementAction,
+  adminSettleAllSettlementsAction,
+} from "@/app/actions/admin";
+import type {
+  AdminSettlement,
+  SettlementStatus,
 } from "@/lib/admin-data";
+import type { SettlementAction } from "@/lib/server/admin";
 
 const statusMeta: Record<
   SettlementStatus,
@@ -50,13 +56,19 @@ const avatarTints = [
   "bg-cream-deep text-ink",
 ];
 
-export function AdminPayouts() {
+export function AdminPayouts({
+  initialSettlements,
+}: {
+  initialSettlements: AdminSettlement[];
+}) {
+  const router = useRouter();
   const [settlements, setSettlements] =
-    useState<AdminSettlement[]>(seedSettlements);
+    useState<AdminSettlement[]>(initialSettlements);
   const [tab, setTab] = useState<TabId>("pending");
   const [query, setQuery] = useState("");
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -100,90 +112,98 @@ export function AdminPayouts() {
   const receipt =
     settlements.find((item) => item.id === receiptId) ?? null;
 
-  const makeRef = (prefix: string, offset = 0) =>
-    `${prefix}-${String(Date.now()).slice(-6)}${offset ? `-${offset}` : ""}`;
+  const runAction = async (
+    item: AdminSettlement,
+    action: SettlementAction,
+    message: string,
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await adminSettlementAction(item.id, action);
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setSettlements(result.data);
+      router.refresh();
+      setToast(message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  const settle = (item: AdminSettlement) => {
-    setSettlements((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? {
-              ...row,
-              status: "paid",
-              reference:
-                row.reference && row.reference !== "Queued"
-                  ? row.reference
-                  : makeRef("STL"),
-            }
-          : row,
-      ),
-    );
-    setToast(
+  const settle = (item: AdminSettlement) =>
+    runAction(
+      item,
+      "settle",
       `Rs ${formatRs(item.net)} settled to ${item.partner} · ${item.method}.`,
     );
+
+  const markPaid = (item: AdminSettlement) =>
+    runAction(item, "mark_paid", `${item.partner} payout marked as paid.`);
+
+  const hold = (item: AdminSettlement) =>
+    runAction(item, "hold", `${item.partner} payout put on hold.`);
+
+  const release = (item: AdminSettlement) =>
+    runAction(
+      item,
+      "release",
+      `${item.partner} hold released — payout is back in the queue.`,
+    );
+
+  const settleAll = async () => {
+    if (awaiting.length === 0 || busy) return;
+    const pendingCount = awaiting.length;
+    const pendingTotal = awaitingTotal;
+    setBusy(true);
+    try {
+      const result = await adminSettleAllSettlementsAction();
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setSettlements(result.data);
+      router.refresh();
+      setToast(
+        `${pendingCount} payouts settled · Rs ${formatRs(pendingTotal)} sent to partners.`,
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const markPaid = (item: AdminSettlement) => {
-    setSettlements((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? {
-              ...row,
-              status: "paid",
-              reference: row.reference ?? makeRef("STL"),
-            }
-          : row,
-      ),
-    );
-    setToast(`${item.partner} payout marked as paid.`);
-  };
-
-  const hold = (item: AdminSettlement) => {
-    setSettlements((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? {
-              ...row,
-              status: "on_hold",
-              note: "Manually held by admin — awaiting review.",
-            }
-          : row,
-      ),
-    );
-    setToast(`${item.partner} payout put on hold.`);
-  };
-
-  const release = (item: AdminSettlement) => {
-    setSettlements((prev) =>
-      prev.map((row) =>
-        row.id === item.id
-          ? { ...row, status: "pending", note: undefined }
-          : row,
-      ),
-    );
-    setToast(`${item.partner} hold released — payout is back in the queue.`);
-  };
-
-  const settleAll = () => {
-    if (awaiting.length === 0) return;
-    const total = awaiting.reduce((sum, item) => sum + item.net, 0);
-    setSettlements((prev) =>
-      prev.map((row, index) =>
-        row.status === "pending" || row.status === "processing"
-          ? {
-              ...row,
-              status: "paid",
-              reference:
-                row.reference && row.reference !== "Queued"
-                  ? row.reference
-                  : makeRef("STL", index + 1),
-            }
-          : row,
-      ),
-    );
-    setToast(
-      `${awaiting.length} payouts settled · Rs ${formatRs(total)} sent to partners.`,
-    );
+  const exportLedger = () => {
+    downloadCsv("bachat-bites-payout-ledger.csv", [
+      [
+        "Partner",
+        "Area",
+        "Period",
+        "Orders",
+        "Gross (Rs)",
+        "Commission (Rs)",
+        "Net (Rs)",
+        "Status",
+        "Method",
+        "Reference",
+        "Requested at",
+      ],
+      ...settlements.map((item) => [
+        item.partner,
+        item.area,
+        item.period,
+        item.orders,
+        item.gross,
+        item.commission,
+        item.net,
+        item.status,
+        item.method,
+        item.reference ?? "",
+        item.requestedAt,
+      ]),
+    ]);
+    setToast(`Exported ${settlements.length} settlements to CSV.`);
   };
 
   const tabs = [
@@ -227,9 +247,7 @@ export function AdminPayouts() {
           <>
             <button
               type="button"
-              onClick={() =>
-                setToast("Payout ledger exported as CSV (demo).")
-              }
+              onClick={exportLedger}
               className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-extrabold text-ink transition-colors hover:bg-saffron"
             >
               <Download className="h-4 w-4" />
@@ -237,7 +255,7 @@ export function AdminPayouts() {
             </button>
             <button
               type="button"
-              disabled={awaiting.length === 0}
+              disabled={awaiting.length === 0 || busy}
               onClick={settleAll}
               className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-leaf px-5 font-display text-sm font-extrabold text-cream shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:cursor-not-allowed disabled:bg-ink/40 disabled:text-cream/60 disabled:shadow-none disabled:hover:translate-x-0 disabled:hover:translate-y-0"
             >
@@ -515,12 +533,12 @@ export function AdminPayouts() {
                 type="button"
                 onClick={() => {
                   setReceiptId(null);
-                  setToast("Receipt PDF downloaded (demo).");
+                  window.print();
                 }}
                 className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-extrabold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
               >
                 <Download className="h-4 w-4" />
-                Download PDF
+                Print / save PDF
               </button>
             </>
           ) : null
@@ -575,7 +593,7 @@ export function AdminPayouts() {
               </div>
             </div>
             <p className="mt-3 text-center text-[0.68rem] font-semibold text-ink-soft">
-              Bachat Bites (Pvt) Ltd · Karachi, Pakistan · Demo receipt
+              Bachat Bites (Pvt) Ltd · Karachi, Pakistan · Settlement receipt
             </p>
           </div>
         )}

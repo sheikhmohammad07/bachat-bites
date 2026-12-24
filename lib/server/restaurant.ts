@@ -182,6 +182,7 @@ function toWorkspace(
     name: doc.name,
     meta: doc.workspaceMeta ?? `${doc.area}, Karachi`,
     initials: doc.initials,
+    status: doc.status,
     user: {
       name: user.name,
       role: user.roleLabel,
@@ -269,6 +270,7 @@ async function loadOrders(
         customerPhone: doc.customerPhone ?? customer?.phone ?? "—",
         listingId: first.dealId,
         qty,
+        amount: owned.reduce((sum, item) => sum + item.unitPrice * item.qty, 0),
         pickup: first.pickup,
         placedAt: formatDayTime(doc.createdAt, now),
         status,
@@ -423,6 +425,7 @@ export async function savePartnerListing(input: unknown): Promise<ListingsMutati
 
   const user = await requireRole("restaurant");
   const restaurant = await loadPartnerRestaurant(user);
+  const isApproved = restaurant.status === "live";
   const db = await getDb();
   const deals = db.collection<DealDoc>(COLLECTIONS.deals);
   const now = new Date();
@@ -441,8 +444,12 @@ export async function savePartnerListing(input: unknown): Promise<ListingsMutati
     const sold = existing.unitsTotal - existing.unitsLeft;
     const newLeft = Math.max(0, data.unitsTotal - sold);
     let nextStatus = listingStatusOf(existing);
-    if (nextStatus === "live" && newLeft === 0) nextStatus = "sold_out";
-    if (nextStatus === "sold_out" && newLeft > 0) nextStatus = "live";
+    if (!isApproved) {
+      nextStatus = "scheduled";
+    } else {
+      if (nextStatus === "live" && newLeft === 0) nextStatus = "sold_out";
+      if (nextStatus === "sold_out" && newLeft > 0) nextStatus = "live";
+    }
 
     await deals.updateOne(
       { _id: existing._id, restaurantId: restaurant._id },
@@ -465,7 +472,8 @@ export async function savePartnerListing(input: unknown): Promise<ListingsMutati
       },
     );
   } else {
-    const status: ListingStatus = data.publishNow ? "live" : "scheduled";
+    const status: ListingStatus =
+      data.publishNow && isApproved ? "live" : "scheduled";
     const deal: DealDoc = {
       _id: `listing-${randomUUID()}`,
       title: data.title,
@@ -504,6 +512,13 @@ export async function applyPartnerListingQuickAction(
   }
   const user = await requireRole("restaurant");
   const restaurant = await loadPartnerRestaurant(user);
+  if (restaurant.status !== "live") {
+    return {
+      ok: false,
+      error:
+        "Your kitchen is awaiting verification — listings go live once an admin approves your application.",
+    };
+  }
   const db = await getDb();
   const deals = db.collection<DealDoc>(COLLECTIONS.deals);
   const existing = await deals.findOne({

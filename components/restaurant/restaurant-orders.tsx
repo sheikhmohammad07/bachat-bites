@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Check,
@@ -29,16 +30,12 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  partnerListings,
-  partnerOrders as seedOrders,
-  type PartnerOrder,
-  type PartnerOrderStatus,
+import { apiRequest } from "@/lib/api-client";
+import type {
+  PartnerListing,
+  PartnerOrder,
+  PartnerOrderStatus,
 } from "@/lib/restaurant-data";
-
-const listingById = new Map(
-  partnerListings.map((listing) => [listing.id, listing]),
-);
 
 const statusMeta: Record<
   PartnerOrderStatus,
@@ -95,13 +92,32 @@ const nextAction: Partial<
 };
 
 type FilterId = "all" | PartnerOrderStatus;
+type OrdersToast = { message: string; tone: "good" | "warn" };
 
-export function RestaurantOrders() {
-  const [orders, setOrders] = useState<PartnerOrder[]>(seedOrders);
+export function RestaurantOrders({
+  initialOrders,
+  listings,
+}: {
+  initialOrders: PartnerOrder[];
+  listings: PartnerListing[];
+}) {
+  const router = useRouter();
+  const [orders, setOrders] = useState<PartnerOrder[]>(initialOrders);
   const [filter, setFilter] = useState<FilterId>("all");
   const [query, setQuery] = useState("");
   const [cancelId, setCancelId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<OrdersToast | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const listingById = useMemo(
+    () => new Map(listings.map((listing) => [listing.id, listing])),
+    [listings],
+  );
+
+  const totalOf = (order: PartnerOrder) => {
+    const listing = listingById.get(order.listingId);
+    return order.amount ?? (listing ? listing.price * order.qty : 0);
+  };
 
   const counts = useMemo(
     () => ({
@@ -128,7 +144,7 @@ export function RestaurantOrders() {
         (listing?.title.toLowerCase().includes(q) ?? false);
       return matchesStatus && matchesQuery;
     });
-  }, [orders, filter, query]);
+  }, [orders, filter, query, listingById]);
 
   const activeOrders = orders.filter(
     (order) =>
@@ -136,40 +152,69 @@ export function RestaurantOrders() {
       order.status === "preparing" ||
       order.status === "ready",
   );
-  const activeValue = activeOrders.reduce((sum, order) => {
-    const listing = listingById.get(order.listingId);
-    return sum + (listing ? listing.price * order.qty : 0);
-  }, 0);
+  const activeValue = activeOrders.reduce(
+    (sum, order) => sum + totalOf(order),
+    0,
+  );
   const collectedValue = orders
     .filter((order) => order.status === "collected")
-    .reduce((sum, order) => {
-      const listing = listingById.get(order.listingId);
-      return sum + (listing ? listing.price * order.qty : 0);
-    }, 0);
+    .reduce((sum, order) => sum + totalOf(order), 0);
 
-  const advance = (order: PartnerOrder) => {
+  const advance = async (order: PartnerOrder) => {
     const action = nextAction[order.status];
-    if (!action) return;
-    setOrders((prev) =>
-      prev.map((item) =>
-        item.id === order.id ? { ...item, status: action.next } : item,
-      ),
-    );
-    setToast(`${order.code} ${action.toast}`);
+    if (!action || busy) return;
+    setBusy(order.id);
+    try {
+      const data = await apiRequest<{ ok: true; orders: PartnerOrder[] }>(
+        `/api/partner/orders/${order.id}`,
+        { method: "PATCH", body: { status: action.next } },
+      );
+      setOrders(data.orders);
+      setToast({
+        message: `${order.code} ${action.toast}`,
+        tone: "good",
+      });
+      router.refresh();
+    } catch (error) {
+      setToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not update that order. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const confirmCancel = () => {
-    if (!cancelId) return;
+  const confirmCancel = async () => {
+    if (!cancelId || busy) return;
     const target = orders.find((order) => order.id === cancelId);
-    setOrders((prev) =>
-      prev.map((item) =>
-        item.id === cancelId ? { ...item, status: "cancelled" } : item,
-      ),
-    );
-    setToast(
-      `${target?.code ?? "Order"} cancelled — the foodie has been notified (demo).`,
-    );
-    setCancelId(null);
+    setBusy(cancelId);
+    try {
+      const data = await apiRequest<{ ok: true; orders: PartnerOrder[] }>(
+        `/api/partner/orders/${cancelId}`,
+        { method: "PATCH", body: { status: "cancelled" } },
+      );
+      setOrders(data.orders);
+      setToast({
+        message: `${target?.code ?? "Order"} cancelled — the foodie can see it was cancelled and the box is back on sale.`,
+        tone: "good",
+      });
+      setCancelId(null);
+      router.refresh();
+    } catch (error) {
+      setToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not cancel that order. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(null);
+    }
   };
 
   const cancelTarget = orders.find((order) => order.id === cancelId) ?? null;
@@ -209,9 +254,7 @@ export function RestaurantOrders() {
           <>
             <button
               type="button"
-              onClick={() =>
-                setToast("Pickup sheet sent to the counter printer (demo).")
-              }
+              onClick={() => window.print()}
               className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-extrabold text-ink transition-colors hover:bg-saffron"
             >
               <Receipt className="h-4 w-4" />
@@ -298,10 +341,9 @@ export function RestaurantOrders() {
         <ul className="space-y-4">
           {filtered.map((order) => {
             const listing = listingById.get(order.listingId);
-            if (!listing) return null;
             const meta = statusMeta[order.status];
             const action = nextAction[order.status];
-            const total = listing.price * order.qty;
+            const total = totalOf(order);
             const canCancel =
               order.status === "new" || order.status === "preparing";
             return (
@@ -315,19 +357,21 @@ export function RestaurantOrders() {
                 <div className="flex flex-col gap-5 p-5 lg:flex-row lg:items-stretch sm:p-6">
                   {/* Main info */}
                   <div className="flex min-w-0 flex-1 gap-4">
-                    <Link
-                      href="/restaurant/listings"
-                      aria-label={`View ${listing.title} in listings`}
-                      className="relative hidden h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-ink bg-cream-deep sm:block"
-                    >
-                      <Image
-                        src={listing.image}
-                        alt={listing.imageAlt}
-                        fill
-                        sizes="96px"
-                        className="object-cover"
-                      />
-                    </Link>
+                    {listing && (
+                      <Link
+                        href="/restaurant/listings"
+                        aria-label={`View ${listing.title} in listings`}
+                        className="relative hidden h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-ink bg-cream-deep sm:block"
+                      >
+                        <Image
+                          src={listing.image}
+                          alt={listing.imageAlt}
+                          fill
+                          sizes="96px"
+                          className="object-cover"
+                        />
+                      </Link>
+                    )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Pill tone={meta.tone}>
@@ -344,7 +388,7 @@ export function RestaurantOrders() {
                         </span>
                       </div>
                       <h2 className="mt-2 font-display text-xl font-extrabold leading-snug tracking-tight">
-                        {order.qty} × {listing.title}
+                        {order.qty} × {listing?.title ?? "Surplus box"}
                       </h2>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-ink-soft">
                         <span className="inline-flex items-center gap-1.5">
@@ -353,7 +397,7 @@ export function RestaurantOrders() {
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5" />
-                          Clifton counter
+                          Pickup counter
                         </span>
                       </p>
 
@@ -427,9 +471,10 @@ export function RestaurantOrders() {
                       {action && (
                         <button
                           type="button"
-                          onClick={() => advance(order)}
+                          onClick={() => void advance(order)}
+                          disabled={busy === order.id}
                           className={cn(
-                            "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border-2 border-ink px-4 font-display text-sm font-extrabold transition-colors",
+                            "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border-2 border-ink px-4 font-display text-sm font-extrabold transition-colors disabled:opacity-50",
                             action.next === "ready"
                               ? "bg-saffron text-ink hover:bg-paper"
                               : action.next === "collected"
@@ -457,7 +502,8 @@ export function RestaurantOrders() {
                         <button
                           type="button"
                           onClick={() => setCancelId(order.id)}
-                          className="inline-flex h-9 w-full items-center justify-center rounded-full border-2 border-ink/20 bg-paper px-4 font-display text-xs font-extrabold text-ink-soft transition-colors hover:border-ink hover:bg-chili-soft hover:text-ink"
+                          disabled={busy === order.id}
+                          className="inline-flex h-9 w-full items-center justify-center rounded-full border-2 border-ink/20 bg-paper px-4 font-display text-xs font-extrabold text-ink-soft transition-colors hover:border-ink hover:bg-chili-soft hover:text-ink disabled:opacity-50"
                         >
                           Cancel order
                         </button>
@@ -489,8 +535,9 @@ export function RestaurantOrders() {
             </button>
             <button
               type="button"
-              onClick={confirmCancel}
-              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-chili px-5 font-display text-sm font-extrabold text-cream transition-colors hover:bg-ink"
+              onClick={() => void confirmCancel()}
+              disabled={busy !== null}
+              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-chili px-5 font-display text-sm font-extrabold text-cream transition-colors hover:bg-ink disabled:opacity-50"
             >
               <AlertTriangle className="h-4 w-4" />
               Cancel order
@@ -498,7 +545,7 @@ export function RestaurantOrders() {
           </>
         }
       >
-        {cancelTarget && cancelListing && (
+        {cancelTarget && (
           <div className="space-y-3 text-sm leading-relaxed text-ink-soft">
             <p>
               You’re about to cancel{" "}
@@ -509,20 +556,31 @@ export function RestaurantOrders() {
               <span className="font-extrabold text-ink">
                 {cancelTarget.customer}
               </span>{" "}
-              — {cancelTarget.qty} × {cancelListing.title} (Rs.{" "}
-              {formatRs(cancelListing.price * cancelTarget.qty)}).
+              — {cancelTarget.qty} ×{" "}
+              {cancelListing?.title ?? "Surplus box"} (Rs.{" "}
+              {formatRs(
+                cancelTarget.amount ??
+                  (cancelListing
+                    ? cancelListing.price * cancelTarget.qty
+                    : 0),
+              )}
+              ).
             </p>
             <div className="rounded-2xl border-2 border-ink/10 bg-saffron-soft px-3.5 py-3 text-xs font-semibold leading-relaxed text-ink">
               If the order was paid online, a refund is queued automatically on
-              the admin ledger (demo). Frequent cancellations affect your
-              partner rating.
+              the admin ledger and the stock goes back on sale. Frequent
+              cancellations affect your partner rating.
             </div>
           </div>
         )}
       </Modal>
 
       {toast && (
-        <Toast message={toast} tone="good" onClose={() => setToast(null)} />
+        <Toast
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   );

@@ -24,11 +24,9 @@ import {
   cn,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  partnerPayouts as seedPayouts,
-  partnerWorkspace,
-  type PartnerPayout,
-} from "@/lib/restaurant-data";
+import { apiRequest } from "@/lib/api-client";
+import { downloadCsv } from "@/lib/csv";
+import type { PartnerPayout, PartnerWorkspace } from "@/lib/restaurant-data";
 
 type PayoutFilter = "all" | "paid" | "processing";
 
@@ -41,12 +39,22 @@ const statusMeta: Record<
   on_hold: { label: "On hold", tone: "chili-soft" },
 };
 
-export function RestaurantPayouts() {
-  const [balance, setBalance] = useState(partnerWorkspace.availableBalance);
-  const [payouts, setPayouts] = useState<PartnerPayout[]>(seedPayouts);
+type PayoutToast = { message: string; tone: "good" | "warn" };
+
+export function RestaurantPayouts({
+  initialPayouts,
+  initialWorkspace,
+}: {
+  initialPayouts: PartnerPayout[];
+  initialWorkspace: PartnerWorkspace;
+}) {
+  const [workspace, setWorkspace] = useState(initialWorkspace);
+  const [payouts, setPayouts] = useState<PartnerPayout[]>(initialPayouts);
   const [filter, setFilter] = useState<PayoutFilter>("all");
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<PayoutToast | null>(null);
+  const [busy, setBusy] = useState(false);
+  const balance = workspace.availableBalance;
 
   const counts = useMemo(
     () => ({
@@ -66,27 +74,66 @@ export function RestaurantPayouts() {
     .filter((payout) => payout.status === "paid" || payout.status === "processing")
     .reduce((sum, payout) => sum + payout.net, 0);
 
-  const withdraw = () => {
-    if (balance <= 0) return;
+  const withdraw = async () => {
+    if (balance <= 0 || busy) return;
     const amount = balance;
-    const newPayout: PartnerPayout = {
-      id: `pay-${Date.now()}`,
-      date: "Just now",
-      orders: 32,
-      gross: 14824,
-      commission: 2224,
-      net: amount,
-      status: "processing",
-      reference: "Queued",
-      method: `Meezan Bank •••• ${partnerWorkspace.payoutAccount.last4}`,
-    };
-    setPayouts((prev) => [newPayout, ...prev]);
-    setBalance(0);
-    setConfirmOpen(false);
-    setFilter("all");
-    setToast(
-      `Rs ${formatRs(amount)} withdrawal initiated — on its way to Meezan Bank •••• ${partnerWorkspace.payoutAccount.last4}.`,
+    const bankLabel = `${workspace.payoutAccount.bank} •••• ${workspace.payoutAccount.last4}`;
+    setBusy(true);
+    try {
+      const data = await apiRequest<{
+        ok: true;
+        workspace: PartnerWorkspace;
+        payouts: PartnerPayout[];
+      }>("/api/partner/payouts", { method: "POST" });
+      setWorkspace(data.workspace);
+      setPayouts(data.payouts);
+      setConfirmOpen(false);
+      setFilter("all");
+      setToast({
+        message: `Rs ${formatRs(amount)} withdrawal initiated — on its way to ${bankLabel}.`,
+        tone: "good",
+      });
+    } catch (error) {
+      setToast({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not request that payout. Please try again.",
+        tone: "warn",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportStatement = () => {
+    const rows: Array<Array<string | number>> = [
+      [
+        "Date",
+        "Reference",
+        "Method",
+        "Orders",
+        "Gross (Rs)",
+        "Commission (Rs)",
+        "Net (Rs)",
+        "Status",
+      ],
+      ...payouts.map((payout) => [
+        payout.date,
+        payout.reference,
+        payout.method,
+        payout.orders,
+        payout.gross,
+        payout.commission,
+        payout.net,
+        payout.status,
+      ]),
+    ];
+    downloadCsv(
+      `bachat-bites-statement-${workspace.initials.toLowerCase()}.csv`,
+      rows,
     );
+    setToast({ message: "Statement downloaded as CSV.", tone: "good" });
   };
 
   const tabs = [
@@ -113,12 +160,13 @@ export function RestaurantPayouts() {
             </span>
           </>
         }
-        description="Every sale is settled to your Meezan Bank account within one working day. No listing fees — we only take a small commission when a box actually sells."
+        description={`Every sale is settled to your ${workspace.payoutAccount.bank} account within one working day. No listing fees — we only take a small commission when a box actually sells.`}
         actions={
           <>
             <button
               type="button"
-              onClick={() => setToast("Statement downloaded (demo).")}
+              onClick={exportStatement}
+              disabled={payouts.length === 0}
               className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-extrabold text-ink transition-colors hover:bg-saffron"
             >
               <Download className="h-4 w-4" />
@@ -148,7 +196,7 @@ export function RestaurantPayouts() {
         />
         <StatCard
           label="Pending clearance"
-          value={`Rs ${formatRs(partnerWorkspace.pendingClearance)}`}
+          value={`Rs ${formatRs(workspace.pendingClearance)}`}
           trend="Clears 10:00 AM"
           note="online card payments"
           icon={Clock}
@@ -164,7 +212,7 @@ export function RestaurantPayouts() {
         />
         <StatCard
           label="Lifetime recovered"
-          value={`Rs ${formatRs(partnerWorkspace.lifetimeRecovered)}`}
+          value={`Rs ${formatRs(workspace.lifetimeRecovered)}`}
           trend="+38% this month"
           note="since joining Aug 2026"
           icon={Leaf}
@@ -195,8 +243,8 @@ export function RestaurantPayouts() {
             </h2>
             <p className="mt-2 text-sm font-semibold leading-relaxed text-ink/75">
               {balance > 0
-                ? "Want it sooner? Early withdrawal reaches your Meezan Bank account within 2 hours — free while Bachat Bites is in preview."
-                : "Early withdrawal requested just now. You’ll get an SMS from Meezan Bank once the transfer clears — usually within 2 hours."}
+                ? `Want it sooner? Early withdrawal reaches your ${workspace.payoutAccount.bank} account within 2 hours — free while Bachat Bites is in preview.`
+                : `Early withdrawal requested just now. You’ll get an SMS from ${workspace.payoutAccount.bank} once the transfer clears — usually within 2 hours.`}
             </p>
           </div>
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col">
@@ -217,7 +265,8 @@ export function RestaurantPayouts() {
             )}
             <span className="inline-flex h-11 items-center justify-center gap-2 rounded-full border-2 border-ink/20 bg-paper/70 px-5 text-xs font-extrabold text-ink">
               <ShieldCheck className="h-4 w-4 text-leaf" />
-              Meezan Bank •••• {partnerWorkspace.payoutAccount.last4}
+              {workspace.payoutAccount.bank} ••••{" "}
+              {workspace.payoutAccount.last4}
             </span>
           </div>
         </div>
@@ -336,7 +385,7 @@ export function RestaurantPayouts() {
                   Payout account
                 </p>
                 <h2 className="mt-2 font-display text-xl font-extrabold tracking-tight">
-                  {partnerWorkspace.payoutAccount.bank}
+                  {workspace.payoutAccount.bank}
                 </h2>
               </div>
               <Pill tone="leaf-soft">
@@ -348,25 +397,25 @@ export function RestaurantPayouts() {
               <div className="flex justify-between gap-3">
                 <dt className="font-semibold text-ink-soft">Account title</dt>
                 <dd className="text-right font-extrabold">
-                  {partnerWorkspace.payoutAccount.title}
+                  {workspace.payoutAccount.title}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="font-semibold text-ink-soft">Account</dt>
                 <dd className="font-extrabold">
-                  •••• {partnerWorkspace.payoutAccount.last4}
+                  •••• {workspace.payoutAccount.last4}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="font-semibold text-ink-soft">IBAN</dt>
                 <dd className="font-mono text-[0.68rem] font-bold">
-                  {partnerWorkspace.payoutAccount.iban}
+                  {workspace.payoutAccount.iban}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="font-semibold text-ink-soft">Schedule</dt>
                 <dd className="text-right font-extrabold">
-                  {partnerWorkspace.payoutAccount.schedule}
+                  {workspace.payoutAccount.schedule}
                 </dd>
               </div>
             </dl>
@@ -482,8 +531,9 @@ export function RestaurantPayouts() {
             </button>
             <button
               type="button"
-              onClick={withdraw}
-              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-extrabold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
+              onClick={() => void withdraw()}
+              disabled={busy}
+              className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-extrabold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:opacity-50"
             >
               <Wallet className="h-4 w-4" />
               Withdraw Rs {formatRs(balance)}
@@ -501,13 +551,13 @@ export function RestaurantPayouts() {
           <div className="flex justify-between gap-3">
             <dt className="font-semibold text-ink-soft">To</dt>
             <dd className="text-right font-extrabold">
-              {partnerWorkspace.payoutAccount.bank} ••••{" "}
-              {partnerWorkspace.payoutAccount.last4}
+              {workspace.payoutAccount.bank} ••••{" "}
+              {workspace.payoutAccount.last4}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="font-semibold text-ink-soft">Early fee</dt>
-            <dd className={cn("font-extrabold text-leaf")}>Rs. 0 (preview)</dd>
+            <dd className={cn("font-extrabold text-leaf")}>Rs. 0</dd>
           </div>
           <div className="flex justify-between gap-3 border-t-2 border-dashed border-ink/15 pt-2.5">
             <dt className="font-semibold text-ink-soft">You’ll receive</dt>
@@ -517,13 +567,17 @@ export function RestaurantPayouts() {
           </div>
         </dl>
         <p className="mt-3 text-xs font-semibold leading-relaxed text-ink-soft">
-          This is a demo flow — no real money moves. In production, withdrawals
-          are logged in your payout history and memoed with a bank reference.
+          Withdrawals are logged in your payout history instantly and appear on
+          the admin settlement ledger with a bank reference once processed.
         </p>
       </Modal>
 
       {toast && (
-        <Toast message={toast} tone="good" onClose={() => setToast(null)} />
+        <Toast
+          message={toast.message}
+          tone={toast.tone}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   );

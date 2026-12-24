@@ -23,13 +23,50 @@ type MongoGlobals = typeof globalThis & {
 
 const mongoGlobal = globalThis as MongoGlobals;
 
+const MONGODB_URI_SCHEME = /^mongodb(\+srv)?:\/\//i;
+
+/**
+ * Normalizes the configured URI. Values pasted through dashboards often keep
+ * wrapping quotes or a BOM, which makes the driver reject them as an invalid
+ * scheme even though the underlying connection string is fine.
+ */
+export function normalizeMongoUri(raw: string) {
+  let uri = raw.replace(/^\uFEFF/, "").trim();
+
+  // Some dashboards accept a pasted `.env` line verbatim.
+  uri = uri.replace(/^(?:export\s+)?MONGODB_URI\s*=\s*/i, "").trim();
+
+  if (
+    uri.length >= 2 &&
+    ((uri.startsWith('"') && uri.endsWith('"')) ||
+      (uri.startsWith("'") && uri.endsWith("'")) ||
+      (uri.startsWith("`") && uri.endsWith("`")))
+  ) {
+    uri = uri.slice(1, -1).trim();
+  }
+
+  return uri;
+}
+
 function getMongoUri() {
-  const uri = process.env.MONGODB_URI?.trim();
-  if (!uri) {
+  const raw = process.env.MONGODB_URI;
+  if (!raw?.trim()) {
     throw new Error(
       "MONGODB_URI is not configured. Copy .env.example to .env.local and add your MongoDB connection string.",
     );
   }
+
+  const uri = normalizeMongoUri(raw);
+  if (!MONGODB_URI_SCHEME.test(uri)) {
+    const scheme = uri.includes("://")
+      ? `${uri.slice(0, uri.indexOf("://"))}://`
+      : "(missing scheme)";
+    throw new Error(
+      `MONGODB_URI must start with "mongodb://" or "mongodb+srv://" (received ${scheme}). ` +
+        "Check the MONGODB_URI environment variable for this deployment — paste only the connection string, without extra quotes, labels, or whitespace.",
+    );
+  }
+
   return uri;
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -27,11 +28,12 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  adminPartners as seedPartners,
-  type AdminPartner,
-  type PartnerStatus,
+import { adminPartnerAction } from "@/app/actions/admin";
+import type {
+  AdminPartner,
+  PartnerStatus,
 } from "@/lib/admin-data";
+import type { PartnerAction } from "@/lib/server/admin";
 
 const statusMeta: Record<PartnerStatus, { label: string; tone: PillTone }> = {
   live: { label: "Live", tone: "leaf" },
@@ -41,13 +43,20 @@ const statusMeta: Record<PartnerStatus, { label: string; tone: PillTone }> = {
 
 type TabId = "all" | PartnerStatus;
 
-export function AdminPartners() {
-  const [partners, setPartners] = useState<AdminPartner[]>(seedPartners);
+export function AdminPartners({
+  initialPartners,
+}: {
+  initialPartners: AdminPartner[];
+}) {
+  const router = useRouter();
+  const [partners, setPartners] =
+    useState<AdminPartner[]>(initialPartners);
   const [tab, setTab] = useState<TabId>("pending");
   const [query, setQuery] = useState("");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const counts = useMemo(
     () => ({
@@ -89,57 +98,59 @@ export function AdminPartners() {
     setReviewNote("");
   };
 
-  const approve = (partner: AdminPartner) => {
-    setPartners((prev) =>
-      prev.map((item) =>
-        item.id === partner.id
-          ? {
-              ...item,
-              status: "live",
-              joined: "Today",
-              submitted: undefined,
-              rating: null,
-              orders: 0,
-              gmv: 0,
-              commission: 0,
-            }
-          : item,
-      ),
-    );
-    closeProfile();
-    setToast(
+  const runAction = async (
+    partner: AdminPartner,
+    action: PartnerAction,
+    message: string,
+    note?: string,
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await adminPartnerAction(partner.id, action, note);
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setPartners(result.data);
+      closeProfile();
+      router.refresh();
+      setToast(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approve = (partner: AdminPartner) =>
+    runAction(
+      partner,
+      "approve",
       `${partner.name} approved — kitchen is live and can start listing boxes tonight.`,
     );
-  };
 
-  const decline = (partner: AdminPartner) => {
-    setPartners((prev) => prev.filter((item) => item.id !== partner.id));
-    closeProfile();
-    setToast(
+  const decline = (partner: AdminPartner) =>
+    runAction(
+      partner,
+      "decline",
       `${partner.name} application declined — owner notified with document checklist.`,
     );
-  };
 
-  const requestChanges = (partner: AdminPartner) => {
-    closeProfile();
-    setToast(
-      `Change request sent to ${partner.owner} at ${partner.name} (demo).`,
+  const requestChanges = (partner: AdminPartner) =>
+    runAction(
+      partner,
+      "request_changes",
+      `Change request sent to ${partner.owner} at ${partner.name}.`,
+      reviewNote.trim() || undefined,
     );
-  };
 
-  const setStatus = (partner: AdminPartner, status: PartnerStatus) => {
-    setPartners((prev) =>
-      prev.map((item) =>
-        item.id === partner.id ? { ...item, status } : item,
-      ),
-    );
-    closeProfile();
-    setToast(
+  const setStatus = (partner: AdminPartner, status: PartnerStatus) =>
+    runAction(
+      partner,
+      status === "suspended" ? "suspend" : "reinstate",
       status === "suspended"
         ? `${partner.name} suspended — listings hidden and payouts paused.`
         : `${partner.name} reinstated — listings are live again.`,
     );
-  };
 
   const tabs = [
     {

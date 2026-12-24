@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { OrdersClient } from "@/components/orders-client";
+import { SitePageLoading } from "@/components/site-page-loading";
 import {
   ArrowRight,
   Heart,
@@ -23,7 +25,15 @@ export const metadata: Metadata = {
     "Track your active pickups and revisit past rescues. Your pickup codes, pickup windows and savings all in one place.",
 };
 
-export default async function OrdersPage() {
+export default function OrdersPage() {
+  return (
+    <Suspense fallback={<SitePageLoading label="Loading your orders…" />}>
+      <OrdersPageContent />
+    </Suspense>
+  );
+}
+
+async function OrdersPageContent() {
   const customerId = await getCurrentCustomerId();
   const [profile, history] = await Promise.all([
     getCurrentCustomer(),

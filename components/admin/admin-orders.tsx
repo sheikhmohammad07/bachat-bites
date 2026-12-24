@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,11 +25,12 @@ import {
   type PillTone,
 } from "@/components/dashboard-ui";
 import { formatRs } from "@/lib/data";
-import {
-  adminOrders as seedOrders,
-  type AdminOrder,
-  type AdminOrderStatus,
+import { adminOrderAction } from "@/app/actions/admin";
+import type {
+  AdminOrder,
+  AdminOrderStatus,
 } from "@/lib/admin-data";
+import type { AdminOrderAction } from "@/lib/server/admin";
 
 const statusMeta: Record<
   AdminOrderStatus,
@@ -53,17 +55,23 @@ const timelineIndex: Partial<Record<AdminOrderStatus, number>> = {
   collected: 3,
 };
 
-export function AdminOrders() {
-  const [orders, setOrders] = useState<AdminOrder[]>(seedOrders);
+export function AdminOrders({
+  initialOrders,
+}: {
+  initialOrders: AdminOrder[];
+}) {
+  const router = useRouter();
+  const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
   const [filter, setFilter] = useState<FilterId>("all");
   const [area, setArea] = useState("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const areas = useMemo(
-    () => Array.from(new Set(seedOrders.map((order) => order.area))).sort(),
-    [],
+    () => Array.from(new Set(orders.map((order) => order.area))).sort(),
+    [orders],
   );
 
   const counts = useMemo(
@@ -80,6 +88,11 @@ export function AdminOrders() {
   );
 
   const activeOrders = counts.new + counts.preparing + counts.ready;
+  const boardOrders = useMemo(
+    () => orders.filter((order) => order.status !== "cancelled"),
+    [orders],
+  );
+  const boardGmv = boardOrders.reduce((sum, order) => sum + order.amount, 0);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -99,24 +112,26 @@ export function AdminOrders() {
 
   const selected = orders.find((order) => order.id === selectedId) ?? null;
 
-  const setOrderStatus = (
+  const runOrderAction = async (
     order: AdminOrder,
-    status: AdminOrderStatus,
+    action: AdminOrderAction,
     message: string,
   ) => {
-    setOrders((prev) =>
-      prev.map((item) =>
-        item.id === order.id
-          ? {
-              ...item,
-              status,
-              flagReason: status === "flagged" ? item.flagReason : undefined,
-            }
-          : item,
-      ),
-    );
-    setSelectedId(null);
-    setToast(message);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await adminOrderAction(order.id, action);
+      if (!result.ok) {
+        setToast(result.error);
+        return;
+      }
+      setOrders(result.data);
+      setSelectedId(null);
+      router.refresh();
+      setToast(message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const tabs = [
@@ -159,7 +174,10 @@ export function AdminOrders() {
           <>
             <button
               type="button"
-              onClick={() => setToast("Live order feed refreshed — all caught up.")}
+              onClick={() => {
+                router.refresh();
+                setToast("Live order feed refreshed — all caught up.");
+              }}
               className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-extrabold text-ink transition-colors hover:bg-saffron"
             >
               <Clock className="h-4 w-4" />
@@ -177,10 +195,10 @@ export function AdminOrders() {
 
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Orders today"
-          value="312"
-          trend="+42 vs last Friday"
-          note="12 latest on this board"
+          label="Orders loaded"
+          value={orders.length}
+          trend={`${counts.collected} collected`}
+          note="latest first across Karachi"
           icon={Receipt}
           tint="saffron"
         />
@@ -201,9 +219,9 @@ export function AdminOrders() {
           tint={counts.flagged > 0 ? "chili" : "leaf"}
         />
         <StatCard
-          label="GMV today"
-          value={`Rs ${formatRs(186400)}`}
-          trend="+18% vs last Fri"
+          label="GMV on board"
+          value={`Rs ${formatRs(boardGmv)}`}
+          trend={`${boardOrders.length} open or collected`}
           note="after refunds"
           icon={TrendingUp}
           tint="ink"
@@ -397,9 +415,9 @@ export function AdminOrders() {
                   <button
                     type="button"
                     onClick={() =>
-                      setOrderStatus(
+                      runOrderAction(
                         selected,
-                        "cancelled",
+                        "cancel",
                         `${selected.code} refunded in full and closed. Partner has been notified.`,
                       )
                     }
@@ -410,9 +428,9 @@ export function AdminOrders() {
                   <button
                     type="button"
                     onClick={() =>
-                      setOrderStatus(
+                      runOrderAction(
                         selected,
-                        "ready",
+                        "resolve_flag",
                         `${selected.code} flag resolved — order restored to ready for pickup.`,
                       )
                     }
@@ -429,10 +447,10 @@ export function AdminOrders() {
                 <button
                   type="button"
                   onClick={() =>
-                    setOrderStatus(
+                    runOrderAction(
                       selected,
-                      "cancelled",
-                      `${selected.code} cancelled and refunded (demo). Foodie and kitchen notified.`,
+                      "cancel",
+                      `${selected.code} cancelled and refunded. Foodie and kitchen notified.`,
                     )
                   }
                   className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-chili px-5 font-display text-sm font-extrabold text-cream transition-colors hover:bg-ink"
@@ -444,15 +462,24 @@ export function AdminOrders() {
               {selected.status === "collected" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedId(null);
-                    setToast(
+                  disabled={selected.refunded || busy}
+                  onClick={() =>
+                    runOrderAction(
+                      selected,
+                      "refund",
                       `Goodwill refund of Rs ${formatRs(selected.amount)} issued for ${selected.code}.`,
-                    );
-                  }}
-                  className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-extrabold text-ink transition-colors hover:bg-paper"
+                    )
+                  }
+                  className="inline-flex h-11 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-extrabold text-ink transition-colors hover:bg-paper disabled:cursor-default disabled:bg-leaf-tint disabled:text-leaf-deep disabled:hover:bg-leaf-tint"
                 >
-                  Issue goodwill refund
+                  {selected.refunded ? (
+                    <>
+                      <Check className="h-4 w-4" strokeWidth={2.8} />
+                      Goodwill refund issued
+                    </>
+                  ) : (
+                    "Issue goodwill refund"
+                  )}
                 </button>
               )}
             </>
