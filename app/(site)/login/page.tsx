@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
 import { AuthBrandPanel } from "@/components/auth-brand-panel";
 import { SignInForm } from "@/components/auth-forms";
+import { SitePageLoading } from "@/components/site-page-loading";
 
 export const metadata: Metadata = {
   title: "Sign in - Bachat Bites",
@@ -8,18 +11,7 @@ export const metadata: Metadata = {
     "Sign in to Bachat Bites to rescue fresh surplus food across Karachi, manage your kitchen's listings or run the marketplace admin console.",
 };
 
-type LoginPageProps = {
-  searchParams: Promise<{ role?: string | string[] }>;
-};
-
-export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const params = await searchParams;
-  const roleValue = Array.isArray(params.role) ? params.role[0] : params.role;
-  const initialRole =
-    roleValue === "restaurant" || roleValue === "admin" || roleValue === "foodie"
-      ? roleValue
-      : undefined;
-
+export default function LoginPage() {
   return (
     <div className="relative overflow-hidden">
       <div
@@ -46,7 +38,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                   <span className="text-saffron">half the price.</span>
                 </>
               }
-              description="Sign in to rescue today's surplus from Karachi's best kitchens, track your pickups or run your workspace. One login, three worlds."
+              description="Sign in once and we'll open the right workspace for your account — rescuing surplus as a foodie, managing listings as a kitchen partner, or running the marketplace as an admin."
               highlights={[
                 {
                   title: "Foodies",
@@ -64,7 +56,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             />
           </div>
 
-          <SignInForm initialRole={initialRole} />
+          <SignInForm />
         </div>
       </div>
     </div>

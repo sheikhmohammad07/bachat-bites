@@ -11,7 +11,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  ShieldCheck,
   Sparkle,
   Store,
   Utensils,
@@ -20,12 +19,6 @@ import { DEMO_ACCOUNTS } from "@/lib/demo-account";
 
 type SignInRole = "foodie" | "restaurant" | "admin";
 type SignUpRole = "foodie" | "restaurant";
-
-const destinations: Record<SignInRole, string> = {
-  foodie: "/deals",
-  restaurant: "/restaurant",
-  admin: "/admin",
-};
 
 const inputClass =
   "h-12 w-full rounded-2xl border-2 border-ink/15 bg-cream pl-11 pr-4 text-sm font-semibold text-ink outline-none transition-colors placeholder:font-medium placeholder:text-ink-soft/55 focus:border-ink focus:ring-2 focus:ring-saffron/50";
@@ -38,29 +31,28 @@ type AuthApiResponse = {
   redirectTo?: string;
 };
 
-export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
+export function SignInForm() {
   const router = useRouter();
-  const [role, setRole] = useState<SignInRole>(initialRole ?? "foodie");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState(false);
-  const [pending, setPending] = useState<"form" | "demo" | null>(null);
+  const [pending, setPending] = useState<"form" | "demo" | string | null>(null);
 
   const signIn = async (
     credentials: { identifier: string; password: string },
     kind: "form" | "demo",
+    demoEmail?: string,
   ) => {
     setError(null);
-    setPending(kind);
+    setPending(kind === "demo" ? (demoEmail ?? "demo") : "form");
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          role,
           identifier: credentials.identifier,
           password: credentials.password,
           remember,
@@ -78,7 +70,7 @@ export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
         return;
       }
 
-      router.replace(data.redirectTo ?? destinations[role]);
+      router.replace(data.redirectTo ?? "/deals");
       router.refresh();
     } catch (requestError) {
       console.error("[auth] sign-in request failed", requestError);
@@ -105,21 +97,22 @@ export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
     void signIn({ identifier: email.trim(), password }, "form");
   };
 
-  const onDemo = () => {
-    if (pending !== null) return;
-    const demo = DEMO_ACCOUNTS[role];
-    setEmail(demo.email);
-    setPassword(demo.password);
-    void signIn({ identifier: demo.email, password: demo.password }, "demo");
-  };
-
-  const roles: { id: SignInRole; label: string; icon: typeof Utensils }[] = [
-    { id: "foodie", label: "Foodie", icon: Utensils },
-    { id: "restaurant", label: "Restaurant", icon: Store },
-    { id: "admin", label: "Admin", icon: ShieldCheck },
+  const demoAccounts = [
+    DEMO_ACCOUNTS.foodie,
+    DEMO_ACCOUNTS.restaurant,
+    DEMO_ACCOUNTS.admin,
   ];
 
-  const demo = DEMO_ACCOUNTS[role];
+  const onDemo = (account: (typeof demoAccounts)[number]) => {
+    if (pending !== null) return;
+    setEmail(account.email);
+    setPassword(account.password);
+    void signIn(
+      { identifier: account.email, password: account.password },
+      "demo",
+      account.email,
+    );
+  };
 
   return (
     <div className="rounded-[2rem] border-2 border-ink bg-paper p-6 shadow-pop sm:p-8">
@@ -138,41 +131,10 @@ export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
         </span>
       </div>
       <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-        Pick the workspace you&apos;re signing in to, then use your Bachat Bites
-        email or mobile number and password. One login, three worlds.
+        Enter your Bachat Bites email or mobile number and password. We&apos;ll
+        detect your account and open the right workspace — foodie, partner or
+        admin — automatically.
       </p>
-
-      {/* Role selector */}
-      <div
-        role="group"
-        aria-label="Sign in as"
-        className="mt-6 grid grid-cols-3 gap-2"
-      >
-        {roles.map((item) => {
-          const Icon = item.icon;
-          const active = role === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                setRole(item.id);
-                setError(null);
-              }}
-              disabled={pending !== null}
-              className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-xs font-extrabold transition-all disabled:opacity-60 sm:flex-row sm:justify-center sm:gap-2 ${
-                active
-                  ? "border-ink bg-ink text-cream shadow-pop-sm"
-                  : "border-ink/15 bg-cream text-ink hover:border-ink"
-              }`}
-            >
-              <Icon className="h-4.5 w-4.5" />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
 
       <form onSubmit={onSubmit} noValidate className="mt-6 space-y-4">
         <div>
@@ -277,7 +239,7 @@ export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
             "Signing in…"
           ) : (
             <>
-              Sign in as {roles.find((item) => item.id === role)?.label}
+              Sign in
               <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
             </>
           )}
@@ -292,22 +254,31 @@ export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
         <span className="h-0.5 flex-1 bg-ink/10" />
       </div>
 
-      <button
-        type="button"
-        onClick={onDemo}
-        disabled={pending !== null}
-        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-paper px-5 font-display text-sm font-bold text-ink transition-colors hover:bg-saffron disabled:cursor-wait disabled:opacity-70"
-      >
-        {pending === "demo"
-          ? "Opening demo workspace…"
-          : `Sign in with the demo ${role} account`}
-      </button>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {demoAccounts.map((account) => {
+          const active = pending === account.email;
+          return (
+            <button
+              key={account.role}
+              type="button"
+              onClick={() => onDemo(account)}
+              disabled={pending !== null}
+              className="flex flex-col items-start gap-0.5 rounded-2xl border-2 border-ink bg-paper px-3 py-2.5 text-left transition-colors hover:bg-saffron disabled:cursor-wait disabled:opacity-60"
+            >
+              <span className="font-display text-xs font-extrabold text-ink">
+                {active ? "Opening…" : account.label}
+              </span>
+              <span className="max-w-full truncate font-mono text-[0.6rem] font-semibold text-ink-soft">
+                {account.email}
+              </span>
+            </button>
+          );
+        })}
+      </div>
       <p className="mt-2 text-center text-[0.7rem] font-semibold text-ink-soft">
-        {demo.name} ·{" "}
-        <span className="font-mono text-[0.68rem] text-ink">{demo.email}</span>{" "}
-        ·{" "}
+        Each demo email signs straight into its own role. Password for all:{" "}
         <span className="font-mono text-[0.68rem] text-ink">
-          {demo.password}
+          {DEMO_ACCOUNTS.foodie.password}
         </span>
       </p>
 

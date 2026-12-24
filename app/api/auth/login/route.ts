@@ -7,8 +7,9 @@ import {
 import { getCurrentUser, signInWithPassword } from "@/lib/server/auth";
 
 /**
- * POST /api/auth/login - sign in to a foodie, restaurant or admin workspace.
- * Body: `{ role, identifier | email, password, remember? }`.
+ * POST /api/auth/login - sign in with email/mobile and password.
+ * The account record decides the role and destination workspace.
+ * Body: `{ identifier | email, password, remember? }`.
  */
 export async function POST(request: Request) {
   try {
@@ -31,7 +32,6 @@ export async function POST(request: Request) {
           : "";
 
     const result = await signInWithPassword({
-      role: body.role,
       identifier,
       password: typeof body.password === "string" ? body.password : "",
       remember: typeof body.remember === "boolean" ? body.remember : true,

@@ -112,7 +112,7 @@ export async function getOptionalUser() {
 
 export async function requireRole(role: UserRole): Promise<SessionUser> {
   const user = await getCurrentUser();
-  if (!user) redirect(`/login?role=${role}`);
+  if (!user) redirect("/login");
   if (user.role !== role) redirect(homeForRole(user.role));
   return user;
 }
@@ -156,7 +156,6 @@ export async function signOutCurrentUser() {
 }
 
 const signInSchema = z.object({
-  role: z.enum(["foodie", "restaurant", "admin"]),
   identifier: z.string().trim().min(3).max(160),
   password: z.string().min(1).max(200),
   remember: z.boolean().optional(),
@@ -173,7 +172,7 @@ export async function signInWithPassword(
     };
   }
 
-  const { role, password } = parsed.data;
+  const { password } = parsed.data;
   const rawIdentifier = parsed.data.identifier.trim();
   const email = normalizeEmail(rawIdentifier);
   const phone = normalizePhone(rawIdentifier);
@@ -199,19 +198,6 @@ export async function signInWithPassword(
       ok: false,
       error:
         "This account is blocked. Contact salaam@bachatbites.pk so our team can review it.",
-    };
-  }
-
-  if (user.role !== role) {
-    const label =
-      user.role === "foodie"
-        ? "a foodie"
-        : user.role === "restaurant"
-          ? "a restaurant partner"
-          : "an admin";
-    return {
-      ok: false,
-      error: `This account is registered as ${label}. Choose the matching workspace above.`,
     };
   }
 
