@@ -53,7 +53,30 @@ export type PartnerPayout = {
   method: string;
 };
 
-export const partnerWorkspace = {
+export type PartnerWorkspace = {
+  name: string;
+  meta: string;
+  initials: string;
+  user: {
+    name: string;
+    role: string;
+    initials: string;
+  };
+  commissionRate: number;
+  availableBalance: number;
+  pendingClearance: number;
+  lifetimeRecovered: number;
+  nextPayout: string;
+  payoutAccount: {
+    bank: string;
+    title: string;
+    last4: string;
+    iban: string;
+    schedule: string;
+  };
+};
+
+export const partnerWorkspace: PartnerWorkspace = {
   name: "Dastarkhwan Foods",
   meta: "Clifton, Karachi · 2 branches",
   initials: "DF",
@@ -358,7 +381,9 @@ export const partnerPayouts: PartnerPayout[] = [
   },
 ];
 
-export const partnerWeeklyBars = [
+export type WeeklyBar = { day: string; value: number; amount: number };
+
+export const partnerWeeklyBars: WeeklyBar[] = [
   { day: "M", value: 36, amount: 6200 },
   { day: "T", value: 54, amount: 8100 },
   { day: "W", value: 42, amount: 7100 },
@@ -368,7 +393,15 @@ export const partnerWeeklyBars = [
   { day: "S", value: 72, amount: 13600 },
 ];
 
-export const partnerNotifications = [
+export type PartnerNotification = {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  tone: "info" | "good" | "warn";
+};
+
+export const partnerNotifications: PartnerNotification[] = [
   {
     id: "pn-1",
     title: "New order · BB-4821",

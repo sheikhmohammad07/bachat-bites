@@ -18,6 +18,7 @@ export type OrderLine = {
   dealId: string;
   title: string;
   restaurant: string;
+  restaurantId?: string;
   area: string;
   image: string;
   imageAlt: string;
@@ -26,6 +27,9 @@ export type OrderLine = {
   unitPrice: number;
   originalUnitPrice: number;
 };
+
+export type OrderPaymentMethod = "pay_at_pickup" | "card" | "wallet";
+export type OrderPaymentLabel = "Pay at pickup" | "Paid online";
 
 export type CustomerOrder = {
   id: string;
@@ -37,8 +41,18 @@ export type CustomerOrder = {
   originalTotal: number;
   savings: number;
   placedAt: string;
+  /** ISO timestamp of when the order was placed (used for sortable timelines). */
+  placedAtIso: string;
+  /** Human label for the last status change. */
+  statusUpdatedAt: string;
   collectedOn?: string;
+  cancelledOn?: string;
   rating?: number;
+  reviewNote?: string;
+  payment: OrderPaymentLabel;
+  paymentDetail?: string;
+  customerPhone?: string;
+  customerNote?: string;
   note: string;
 };
 
@@ -47,6 +61,9 @@ export type CustomerProfile = {
   name: string;
   initials: string;
   roleLabel: string;
+  phone?: string;
+  email?: string;
+  area?: string;
 };
 
 export type ImpactStat = {
@@ -68,6 +85,10 @@ export type CustomerOrdersView = CustomerOrderHistory & {
 export type ReservationInput = {
   items: { dealId: string; qty: number }[];
   idempotencyKey?: string;
+  payment?: OrderPaymentMethod;
+  paymentDetail?: string;
+  customerPhone?: string;
+  note?: string;
 };
 
 export type ReservationReceipt = {
@@ -77,6 +98,9 @@ export type ReservationReceipt = {
   savings: number;
   count: number;
   items: { title: string; qty: number; pickup: string }[];
+  status?: OrderStatus;
+  payment?: OrderPaymentLabel;
+  paymentDetail?: string;
 };
 
 export type ReservationErrorCode =

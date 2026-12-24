@@ -1,10 +1,17 @@
-import { MongoClient, type Db } from "mongodb";
+﻿import { MongoClient, type Db } from "mongodb";
 
 const DEFAULT_DB_NAME = "bachat_bites";
 
 export const COLLECTIONS = {
+  users: "users",
+  sessions: "sessions",
+  restaurants: "restaurants",
   deals: "deals",
   orders: "orders",
+  settlements: "settlements",
+  alerts: "alerts",
+  activity: "activity",
+  notifications: "notifications",
   customers: "customers",
   newsletterSubscribers: "newsletter_subscribers",
 } as const;
@@ -51,11 +58,59 @@ async function getMongoClient() {
 async function createIndexes(db: Db) {
   await Promise.all([
     db
+      .collection(COLLECTIONS.users)
+      .createIndex(
+        { email: 1 },
+        { unique: true, name: "users_email_unique" },
+      ),
+    db
+      .collection(COLLECTIONS.users)
+      .createIndex(
+        { phone: 1 },
+        {
+          unique: true,
+          name: "users_phone_unique",
+          partialFilterExpression: { phone: { $type: "string" } },
+        },
+      ),
+    db.collection(COLLECTIONS.users).createIndex(
+      { role: 1 },
+      { name: "users_role" },
+    ),
+    db.collection(COLLECTIONS.sessions).createIndex(
+      { tokenHash: 1 },
+      { unique: true, name: "sessions_token_unique" },
+    ),
+    db
+      .collection(COLLECTIONS.sessions)
+      .createIndex(
+        { expiresAt: 1 },
+        { name: "sessions_expiry_ttl", expireAfterSeconds: 0 },
+      ),
+    db
+      .collection(COLLECTIONS.sessions)
+      .createIndex({ userId: 1 }, { name: "sessions_user" }),
+    db
+      .collection(COLLECTIONS.restaurants)
+      .createIndex({ status: 1 }, { name: "restaurants_status" }),
+    db
+      .collection(COLLECTIONS.restaurants)
+      .createIndex(
+        { ownerUserId: 1 },
+        {
+          name: "restaurants_owner",
+          partialFilterExpression: { ownerUserId: { $type: "string" } },
+        },
+      ),
+    db
       .collection(COLLECTIONS.deals)
       .createIndex(
         { active: 1, sortOrder: 1 },
         { name: "deals_active_sort_order" },
       ),
+    db
+      .collection(COLLECTIONS.deals)
+      .createIndex({ restaurantId: 1 }, { name: "deals_restaurant" }),
     db
       .collection(COLLECTIONS.orders)
       .createIndex({ code: 1 }, { unique: true, name: "orders_code_unique" }),
@@ -66,6 +121,10 @@ async function createIndexes(db: Db) {
         { name: "orders_customer_created" },
       ),
     db.collection(COLLECTIONS.orders).createIndex(
+      { "items.restaurantId": 1, createdAt: -1 },
+      { name: "orders_restaurant_created" },
+    ),
+    db.collection(COLLECTIONS.orders).createIndex(
       { customerId: 1, idempotencyKey: 1 },
       {
         unique: true,
@@ -73,6 +132,33 @@ async function createIndexes(db: Db) {
         partialFilterExpression: { idempotencyKey: { $type: "string" } },
       },
     ),
+    db
+      .collection(COLLECTIONS.settlements)
+      .createIndex(
+        { partnerId: 1, requestedAt: -1 },
+        { name: "settlements_partner_requested" },
+      ),
+    db
+      .collection(COLLECTIONS.settlements)
+      .createIndex(
+        { status: 1, requestedAt: -1 },
+        { name: "settlements_status_requested" },
+      ),
+    db
+      .collection(COLLECTIONS.alerts)
+      .createIndex(
+        { status: 1, createdAt: -1 },
+        { name: "alerts_status_created" },
+      ),
+    db
+      .collection(COLLECTIONS.activity)
+      .createIndex({ createdAt: -1 }, { name: "activity_created" }),
+    db
+      .collection(COLLECTIONS.notifications)
+      .createIndex(
+        { audience: 1, audienceId: 1, createdAt: -1 },
+        { name: "notifications_audience_created" },
+      ),
     db.collection(COLLECTIONS.customers).createIndex(
       { email: 1 },
       {

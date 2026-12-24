@@ -1,37 +1,28 @@
 import "server-only";
 
-import { cacheLife, cacheTag } from "next/cache";
 import { COLLECTIONS, getDb } from "@/lib/db";
-import type { CustomerDoc } from "@/lib/db-types";
-import { DEMO_CUSTOMER } from "@/lib/demo-account";
+import type { UserDoc } from "@/lib/db-types";
+import { requireRole } from "@/lib/server/auth";
 import type { CustomerProfile } from "@/lib/orders";
 
-const CUSTOMER_CACHE_TAG = "customers";
-
 /**
- * Single source of customer identity for order reads and writes.
- *
- * The storefront is still in demo mode, so this returns the seeded demo
- * customer. When real auth lands, resolve the signed-in user's id here (and
- * revoke the placeholder header note in the README) — every order query and
- * mutation already scopes by this id.
+ * Single source of customer identity for order reads and writes. Orders are
+ * always scoped to the signed-in foodie resolved from the session cookie.
  */
 export async function getCurrentCustomerId(): Promise<string> {
-  return DEMO_CUSTOMER.id;
+  const user = await requireRole("foodie");
+  return user.id;
 }
 
 export async function getCurrentCustomer(): Promise<CustomerProfile> {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(CUSTOMER_CACHE_TAG);
-
+  const user = await requireRole("foodie");
   const db = await getDb();
   const doc = await db
-    .collection<CustomerDoc>(COLLECTIONS.customers)
-    .findOne({ _id: DEMO_CUSTOMER.id });
+    .collection<UserDoc>(COLLECTIONS.users)
+    .findOne({ _id: user.id });
 
   if (!doc) {
-    throw new Error("Demo customer is missing. Run `npm run db:seed` first.");
+    throw new Error("Signed-in customer profile is missing.");
   }
 
   return {
@@ -39,5 +30,8 @@ export async function getCurrentCustomer(): Promise<CustomerProfile> {
     name: doc.name,
     initials: doc.initials,
     roleLabel: doc.roleLabel,
+    phone: doc.phone,
+    email: doc.email,
+    area: doc.area,
   };
 }

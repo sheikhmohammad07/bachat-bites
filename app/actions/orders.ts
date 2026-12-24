@@ -10,6 +10,7 @@ import {
 import { getCurrentCustomerId } from "@/lib/server/customers";
 import { DEALS_CACHE_TAG } from "@/lib/server/deals";
 import {
+  cancelOrder,
   collectOrder,
   createReservation,
   ordersCacheTag,
@@ -77,14 +78,35 @@ export async function collectOrderAction(
   }
 }
 
+/** Cancels one of the current customer's active pickups and restores stock. */
+export async function cancelOrderAction(
+  orderId: string,
+): Promise<OrderActionResult> {
+  try {
+    const customerId = await getCurrentCustomerId();
+    const result = await cancelOrder(customerId, orderId);
+
+    if (result.ok) {
+      updateTag(DEALS_CACHE_TAG);
+      updateTag(ordersCacheTag(customerId));
+    }
+
+    return result;
+  } catch (error) {
+    console.error("[action:cancelOrder]", error);
+    return { ok: false, code: "SERVER_ERROR", error: GENERIC_ORDER_ERROR };
+  }
+}
+
 /** Rates a collected order (1–5 stars) and refreshes the orders view. */
 export async function rateOrderAction(
   orderId: string,
   rating: number,
+  reviewNote?: string,
 ): Promise<OrderActionResult> {
   try {
     const customerId = await getCurrentCustomerId();
-    const result = await rateOrder(customerId, orderId, rating);
+    const result = await rateOrder(customerId, orderId, rating, reviewNote);
 
     if (result.ok) {
       updateTag(ordersCacheTag(customerId));

@@ -3,12 +3,23 @@ import { AuthBrandPanel } from "@/components/auth-brand-panel";
 import { SignInForm } from "@/components/auth-forms";
 
 export const metadata: Metadata = {
-  title: "Sign in — Bachat Bites",
+  title: "Sign in - Bachat Bites",
   description:
-    "Sign in to Bachat Bites to rescue fresh surplus food across Karachi, manage your kitchen’s listings or run the marketplace admin console.",
+    "Sign in to Bachat Bites to rescue fresh surplus food across Karachi, manage your kitchen's listings or run the marketplace admin console.",
 };
 
-export default function LoginPage() {
+type LoginPageProps = {
+  searchParams: Promise<{ role?: string | string[] }>;
+};
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = await searchParams;
+  const roleValue = Array.isArray(params.role) ? params.role[0] : params.role;
+  const initialRole =
+    roleValue === "restaurant" || roleValue === "admin" || roleValue === "foodie"
+      ? roleValue
+      : undefined;
+
   return (
     <div className="relative overflow-hidden">
       <div
@@ -35,7 +46,7 @@ export default function LoginPage() {
                   <span className="text-saffron">half the price.</span>
                 </>
               }
-              description="Sign in to rescue today’s surplus from Karachi’s best kitchens, track your pickups or run your workspace. One login, three worlds."
+              description="Sign in to rescue today's surplus from Karachi's best kitchens, track your pickups or run your workspace. One login, three worlds."
               highlights={[
                 {
                   title: "Foodies",
@@ -43,7 +54,7 @@ export default function LoginPage() {
                 },
                 {
                   title: "Restaurant partners",
-                  body: "List extra trays, manage orders and watch tonight’s payouts roll in.",
+                  body: "List extra trays, manage orders and watch tonight's payouts roll in.",
                 },
                 {
                   title: "Super admin",
@@ -53,7 +64,7 @@ export default function LoginPage() {
             />
           </div>
 
-          <SignInForm />
+          <SignInForm initialRole={initialRole} />
         </div>
       </div>
     </div>

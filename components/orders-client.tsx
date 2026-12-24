@@ -217,6 +217,13 @@ function ActiveOrderCard({
             <p className="mt-1 font-display text-[2rem] font-extrabold leading-none tracking-[0.08em]">
               {order.code}
             </p>
+            <Link
+              href={`/orders/${order.id}`}
+              className="mt-2 inline-flex items-center gap-1 text-[0.68rem] font-extrabold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
+            >
+              Track order
+              <ArrowRight className="h-3 w-3" />
+            </Link>
           </div>
           <div className="space-y-1 text-xs font-semibold">
             <div className="flex justify-between">
@@ -430,6 +437,23 @@ function PastOrderCard({
             <RefreshCw className="h-3.5 w-3.5" />
             {singleItem ? "Rescue again" : "Browse deals"}
           </Link>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Link
+              href={`/orders/${order.id}`}
+              className="inline-flex items-center gap-1 text-[0.68rem] font-extrabold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
+            >
+              View receipt
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+            {!cancelled && (
+              <Link
+                href={`/orders/${order.id}/rate`}
+                className="inline-flex items-center gap-1 text-[0.68rem] font-extrabold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
+              >
+                {rating > 0 ? "Edit review" : "Full rating"}
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 

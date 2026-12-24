@@ -16,6 +16,7 @@ import {
   Store,
   Utensils,
 } from "@/components/icons";
+import { DEMO_ACCOUNTS } from "@/lib/demo-account";
 
 type SignInRole = "foodie" | "restaurant" | "admin";
 type SignUpRole = "foodie" | "restaurant";
@@ -31,9 +32,15 @@ const inputClass =
 
 const labelClass = "mb-1.5 block text-xs font-extrabold text-ink";
 
-export function SignInForm() {
+type AuthApiResponse = {
+  ok?: boolean;
+  error?: string;
+  redirectTo?: string;
+};
+
+export function SignInForm({ initialRole }: { initialRole?: SignInRole }) {
   const router = useRouter();
-  const [role, setRole] = useState<SignInRole>("foodie");
+  const [role, setRole] = useState<SignInRole>(initialRole ?? "foodie");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -42,27 +49,68 @@ export function SignInForm() {
   const [hint, setHint] = useState(false);
   const [pending, setPending] = useState<"form" | "demo" | null>(null);
 
-  const go = (kind: "form" | "demo") => {
+  const signIn = async (
+    credentials: { identifier: string; password: string },
+    kind: "form" | "demo",
+  ) => {
     setError(null);
     setPending(kind);
-    window.setTimeout(() => router.push(destinations[role]), 700);
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role,
+          identifier: credentials.identifier,
+          password: credentials.password,
+          remember,
+        }),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      const data = payload as AuthApiResponse | null;
+
+      if (!response.ok || !data?.ok) {
+        setError(
+          data?.error ??
+            "We couldn't sign you in just now. Check your details and try again.",
+        );
+        setPending(null);
+        return;
+      }
+
+      router.replace(data.redirectTo ?? destinations[role]);
+      router.refresh();
+    } catch (requestError) {
+      console.error("[auth] sign-in request failed", requestError);
+      setError("We couldn't reach the server. Check your connection and try again.");
+      setPending(null);
+    }
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending !== null) return;
     if (email.trim() === "" || password === "") {
       setError("Enter your email and password to sign in.");
       return;
     }
-    if (!email.includes("@") && !/^03\d{9}$/.test(email.trim())) {
-      setError("That doesn’t look like an email or a Pakistani mobile number.");
+    if (!email.includes("@") && !/^(\+?92|0)?3\d{9}$/.test(email.replace(/[\s-]/g, ""))) {
+      setError("That doesn't look like an email or a Pakistani mobile number.");
       return;
     }
     if (password.length < 6) {
       setError("Your password needs at least 6 characters.");
       return;
     }
-    go("form");
+    void signIn({ identifier: email.trim(), password }, "form");
+  };
+
+  const onDemo = () => {
+    if (pending !== null) return;
+    const demo = DEMO_ACCOUNTS[role];
+    setEmail(demo.email);
+    setPassword(demo.password);
+    void signIn({ identifier: demo.email, password: demo.password }, "demo");
   };
 
   const roles: { id: SignInRole; label: string; icon: typeof Utensils }[] = [
@@ -70,6 +118,8 @@ export function SignInForm() {
     { id: "restaurant", label: "Restaurant", icon: Store },
     { id: "admin", label: "Admin", icon: ShieldCheck },
   ];
+
+  const demo = DEMO_ACCOUNTS[role];
 
   return (
     <div className="rounded-[2rem] border-2 border-ink bg-paper p-6 shadow-pop sm:p-8">
@@ -84,12 +134,12 @@ export function SignInForm() {
           </h1>
         </div>
         <span className="rounded-full border-2 border-ink bg-saffron px-3 py-1 text-[0.65rem] font-extrabold uppercase tracking-[0.12em] text-ink">
-          Demo
+          Live accounts
         </span>
       </div>
       <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-        Pick the workspace you’re signing in to. No password is stored while
-        we’re in preview — any valid-looking details will do.
+        Pick the workspace you&apos;re signing in to, then use your Bachat Bites
+        email or mobile number and password. One login, three worlds.
       </p>
 
       {/* Role selector */}
@@ -106,8 +156,12 @@ export function SignInForm() {
               key={item.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setRole(item.id)}
-              className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-xs font-extrabold transition-all sm:flex-row sm:justify-center sm:gap-2 ${
+              onClick={() => {
+                setRole(item.id);
+                setError(null);
+              }}
+              disabled={pending !== null}
+              className={`flex flex-col items-center gap-1.5 rounded-2xl border-2 px-2 py-3 text-xs font-extrabold transition-all disabled:opacity-60 sm:flex-row sm:justify-center sm:gap-2 ${
                 active
                   ? "border-ink bg-ink text-cream shadow-pop-sm"
                   : "border-ink/15 bg-cream text-ink hover:border-ink"
@@ -162,7 +216,7 @@ export function SignInForm() {
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="At least 6 characters"
+              placeholder="Your password"
               className={`${inputClass} pr-12`}
             />
             <button
@@ -181,8 +235,15 @@ export function SignInForm() {
           </div>
           {hint && (
             <p className="animate-rise mt-2 rounded-xl border-2 border-ink/10 bg-leaf-tint px-3 py-2 text-xs font-semibold leading-relaxed text-leaf-deep">
-              Password resets will be emailed once real accounts go live. For
-              now, just pick a demo workspace below.
+              Password reset emails aren&apos;t wired yet. Use the seeded demo
+              account below while you&apos;re exploring, or{" "}
+              <Link
+                href="/signup"
+                className="font-extrabold underline decoration-saffron decoration-2 underline-offset-2"
+              >
+                create a new account
+              </Link>
+              .
             </p>
           )}
         </div>
@@ -209,6 +270,7 @@ export function SignInForm() {
         <button
           type="submit"
           disabled={pending !== null}
+          aria-busy={pending === "form"}
           className="group inline-flex h-13 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:cursor-wait disabled:opacity-70"
         >
           {pending === "form" ? (
@@ -225,21 +287,29 @@ export function SignInForm() {
       <div className="my-5 flex items-center gap-3">
         <span className="h-0.5 flex-1 bg-ink/10" />
         <span className="text-[0.65rem] font-extrabold uppercase tracking-[0.14em] text-ink-soft">
-          or skip the form
+          or use a seeded demo account
         </span>
         <span className="h-0.5 flex-1 bg-ink/10" />
       </div>
 
       <button
         type="button"
-        onClick={() => go("demo")}
+        onClick={onDemo}
         disabled={pending !== null}
         className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-paper px-5 font-display text-sm font-bold text-ink transition-colors hover:bg-saffron disabled:cursor-wait disabled:opacity-70"
       >
         {pending === "demo"
           ? "Opening demo workspace…"
-          : `Skip sign-in — explore the ${roles.find((item) => item.id === role)?.label} demo`}
+          : `Sign in with the demo ${role} account`}
       </button>
+      <p className="mt-2 text-center text-[0.7rem] font-semibold text-ink-soft">
+        {demo.name} ·{" "}
+        <span className="font-mono text-[0.68rem] text-ink">{demo.email}</span>{" "}
+        ·{" "}
+        <span className="font-mono text-[0.68rem] text-ink">
+          {demo.password}
+        </span>
+      </p>
 
       <p className="mt-6 border-t-2 border-dashed border-ink/10 pt-5 text-center text-sm font-semibold text-ink-soft">
         New to Bachat Bites?{" "}
@@ -282,31 +352,27 @@ export function SignUpForm() {
 
   const strength = strengthOf(password);
 
-  const go = () => {
-    setError(null);
-    setPending(true);
-    window.setTimeout(
-      () => router.push(role === "restaurant" ? "/restaurant" : "/deals"),
-      800,
-    );
-  };
-
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending) return;
+    setError(null);
     if (name.trim().length < 2) {
-      setError("Tell us your name so the kitchen knows who’s coming.");
+      setError("Tell us your name so the kitchen knows who's coming.");
       return;
     }
     if (role === "restaurant" && kitchen.trim().length < 2) {
       setError("Add your kitchen or restaurant name to continue as a partner.");
       return;
     }
-    if (!email.includes("@")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError("Enter a valid email address.");
       return;
     }
-    if (!/^3\d{9}$/.test(phone.replace(/[\s-]/g, ""))) {
-      setError("Enter a valid Pakistani mobile number after +92 (e.g. 300 1234567).");
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (!/^3\d{9}$/.test(phoneDigits)) {
+      setError(
+        "Enter a valid Pakistani mobile number after +92 (e.g. 300 1234567).",
+      );
       return;
     }
     if (password.length < 8) {
@@ -317,20 +383,56 @@ export function SignUpForm() {
       setError("Please accept the terms to create your account.");
       return;
     }
-    go();
+
+    setPending(true);
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role,
+          name: name.trim(),
+          ...(role === "restaurant" ? { kitchen: kitchen.trim() } : {}),
+          email: email.trim(),
+          phone: `+92${phoneDigits}`,
+          password,
+          agree,
+        }),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      const data = payload as AuthApiResponse | null;
+
+      if (!response.ok || !data?.ok) {
+        setError(
+          data?.error ??
+            "We couldn't create your account just now. Please try again.",
+        );
+        setPending(false);
+        return;
+      }
+
+      router.replace(
+        data.redirectTo ?? (role === "restaurant" ? "/restaurant" : "/deals"),
+      );
+      router.refresh();
+    } catch (requestError) {
+      console.error("[auth] sign-up request failed", requestError);
+      setError("We couldn't reach the server. Check your connection and try again.");
+      setPending(false);
+    }
   };
 
   const roleOptions: { id: SignUpRole; label: string; body: string; icon: typeof Utensils }[] = [
     {
       id: "foodie",
-      label: "I’m a foodie",
+      label: "I'm a foodie",
       body: "Rescue boxes near you",
       icon: Utensils,
     },
     {
       id: "restaurant",
-      label: "I’m a kitchen",
-      body: "Sell today’s surplus",
+      label: "I'm a kitchen",
+      body: "Sell today's surplus",
       icon: Store,
     },
   ];
@@ -348,7 +450,7 @@ export function SignUpForm() {
           </h1>
         </div>
         <span className="rounded-full border-2 border-ink bg-saffron px-3 py-1 text-[0.65rem] font-extrabold uppercase tracking-[0.12em] text-ink">
-          Demo
+          Live accounts
         </span>
       </div>
       <p className="mt-2 text-sm leading-relaxed text-ink-soft">
@@ -370,8 +472,12 @@ export function SignUpForm() {
               key={item.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setRole(item.id)}
-              className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-all ${
+              onClick={() => {
+                setRole(item.id);
+                setError(null);
+              }}
+              disabled={pending}
+              className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-all disabled:opacity-60 ${
                 active
                   ? "border-ink bg-ink text-cream shadow-pop-sm"
                   : "border-ink/15 bg-cream text-ink hover:border-ink"
@@ -580,6 +686,7 @@ export function SignUpForm() {
         <button
           type="submit"
           disabled={pending}
+          aria-busy={pending}
           className="group inline-flex h-13 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:cursor-wait disabled:opacity-70"
         >
           {pending ? (
@@ -595,8 +702,9 @@ export function SignUpForm() {
 
       <p className="mt-6 flex items-start gap-2 rounded-2xl border-2 border-ink/10 bg-leaf-tint px-3.5 py-3 text-xs font-semibold leading-relaxed text-leaf-deep">
         <Sparkle className="mt-0.5 h-4 w-4 shrink-0" />
-        This is a front-end preview — nothing is sent or stored. Real accounts
-        with MongoDB-backed sign-in land in the next milestone.
+        {role === "restaurant"
+          ? "Your kitchen starts as pending review so our team can verify it. You'll land in your partner workspace right away — once approved, you can publish listings and go live."
+          : "Your password is hashed on the server before it's stored, and your pickup details pre-fill checkout every time."}
       </p>
 
       <p className="mt-5 border-t-2 border-dashed border-ink/10 pt-5 text-center text-sm font-semibold text-ink-soft">

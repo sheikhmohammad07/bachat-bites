@@ -15,12 +15,19 @@ async function main() {
     `[db:seed] ${reset ? "Reset and seeded" : "Seeded"} MongoDB successfully.`,
   );
   console.log(
-    `[db:seed] Deals: ${summary.deals} (${summary.newDeals} new, ${
-      summary.deals - summary.newDeals
-    } already present)`,
+    `[db:seed] Users: ${summary.newUsers} new, ${summary.users - summary.newUsers} already present`,
+  );
+  console.log(
+    `[db:seed] Restaurants: ${summary.newRestaurants} new, ${summary.restaurants - summary.newRestaurants} already present`,
+  );
+  console.log(
+    `[db:seed] Deals: ${summary.deals} storefront (${summary.newDeals} new), ${summary.listings} partner listings (${summary.newListings} new)`,
   );
   console.log(
     `[db:seed] Orders: ${summary.newOrders} new, ${summary.existingOrders} already present`,
+  );
+  console.log(
+    `[db:seed] Settlements: ${summary.newSettlements} new; alerts: ${summary.newAlerts} new; notifications: ${summary.newNotifications} new; activity: ${summary.newActivity} new`,
   );
 
   await closeMongoConnection();

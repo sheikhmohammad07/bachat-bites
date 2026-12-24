@@ -69,17 +69,21 @@ export default async function OrdersPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-3 rounded-full border-2 border-ink bg-paper py-1.5 pl-1.5 pr-5 shadow-pop-sm">
+            <Link
+              href="/account"
+              aria-label="Open your foodie dashboard"
+              className="flex items-center gap-3 rounded-full border-2 border-ink bg-paper py-1.5 pl-1.5 pr-5 shadow-pop-sm transition-colors hover:bg-saffron-soft"
+            >
               <span className="grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-saffron font-display text-sm font-extrabold">
                 {profile.initials}
               </span>
               <div className="leading-tight">
                 <p className="text-sm font-extrabold">{profile.name}</p>
                 <p className="text-[0.68rem] font-semibold text-ink-soft">
-                  {profile.roleLabel}
+                  My dashboard
                 </p>
               </div>
-            </div>
+            </Link>
             <Link
               href="/deals"
               className="group inline-flex h-12 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"

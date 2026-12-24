@@ -55,7 +55,9 @@ export async function GET() {
 
 /**
  * POST /api/orders — reserve one or more boxes.
- * Body: `{ items: [{ dealId, qty }], idempotencyKey?: string }`.
+ * Body: `{ items: [{ dealId, qty }], idempotencyKey?: string,
+ *   payment?: "pay_at_pickup" | "card" | "wallet",
+ *   paymentDetail?: string, customerPhone?: string, note?: string }`.
  */
 export async function POST(request: Request) {
   try {

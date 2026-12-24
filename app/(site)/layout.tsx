@@ -1,9 +1,20 @@
 import type { ReactNode } from "react";
-import { SiteHeader } from "@/components/site-header";
+import { SiteHeader, type HeaderUser } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { BagDrawer, CartToast } from "@/components/bag-drawer";
+import { getOptionalUser } from "@/lib/server/auth";
 
-export default function SiteLayout({ children }: { children: ReactNode }) {
+export default async function SiteLayout({ children }: { children: ReactNode }) {
+  const user = await getOptionalUser();
+  const headerUser: HeaderUser | null = user
+    ? {
+        name: user.name,
+        initials: user.initials,
+        role: user.role,
+        roleLabel: user.roleLabel,
+      }
+    : null;
+
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -12,7 +23,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader user={headerUser} />
       <main id="main-content" className="flex-1">
         {children}
       </main>

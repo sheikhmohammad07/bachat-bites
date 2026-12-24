@@ -6,8 +6,11 @@ import {
   readJsonBody,
 } from "@/lib/server/api";
 import { getCurrentCustomerId } from "@/lib/server/customers";
+import { DEALS_CACHE_TAG } from "@/lib/server/deals";
 import {
+  cancelOrder,
   collectOrder,
+  getOrderById,
   ordersCacheTag,
   rateOrder,
 } from "@/lib/server/orders";
@@ -23,9 +26,38 @@ function actionErrorStatus(result: Extract<OrderActionResult, { ok: false }>) {
   return 500;
 }
 
+/** GET /api/orders/:id — one order belonging to the signed-in customer. */
+export async function GET(_request: Request, { params }: OrderRouteContext) {
+  try {
+    const { id } = await params;
+    const customerId = await getCurrentCustomerId();
+    const order = await getOrderById(customerId, id);
+
+    if (!order) {
+      return errorResponse(
+        404,
+        "NOT_FOUND",
+        "That rescue order could not be found.",
+      );
+    }
+
+    return jsonResponse({ ok: true, order });
+  } catch (error) {
+    console.error("[api:orders/:id] GET failed", error);
+    return errorResponse(
+      500,
+      "SERVER_ERROR",
+      "Could not load that order. Please try again.",
+    );
+  }
+}
+
 /**
  * PATCH /api/orders/:id — update one order.
- * Body: `{ action: "collect" }` or `{ action: "rate", rating: 1..5 }`.
+ * Body:
+ *   `{ action: "collect" }`
+ *   `{ action: "cancel" }`
+ *   `{ action: "rate", rating: 1..5, review?: string }`
  */
 export async function PATCH(request: Request, { params }: OrderRouteContext) {
   try {
@@ -40,13 +72,17 @@ export async function PATCH(request: Request, { params }: OrderRouteContext) {
       );
     }
 
-    const { action, rating } = parsed.data;
+    const { action, rating, review, reviewNote } = parsed.data;
     const customerId = await getCurrentCustomerId();
 
     let result: OrderActionResult;
+    let stockChanged = false;
 
     if (action === "collect") {
       result = await collectOrder(customerId, id);
+    } else if (action === "cancel") {
+      result = await cancelOrder(customerId, id);
+      stockChanged = result.ok;
     } else if (action === "rate") {
       if (typeof rating !== "number" || !Number.isFinite(rating)) {
         return errorResponse(
@@ -55,12 +91,20 @@ export async function PATCH(request: Request, { params }: OrderRouteContext) {
           "Choose a rating between 1 and 5 stars.",
         );
       }
-      result = await rateOrder(customerId, id, rating);
+      const noteSource = review ?? reviewNote;
+      if (noteSource !== undefined && typeof noteSource !== "string") {
+        return errorResponse(
+          400,
+          "INVALID_INPUT",
+          "Your review must be text.",
+        );
+      }
+      result = await rateOrder(customerId, id, rating, noteSource);
     } else {
       return errorResponse(
         400,
         "INVALID_INPUT",
-        'action must be either "collect" or "rate".',
+        'action must be "collect", "cancel" or "rate".',
       );
     }
 
@@ -72,8 +116,13 @@ export async function PATCH(request: Request, { params }: OrderRouteContext) {
       );
     }
 
+    if (stockChanged) {
+      revalidateTag(DEALS_CACHE_TAG, { expire: 0 });
+    }
     revalidateTag(ordersCacheTag(customerId), { expire: 0 });
-    return jsonResponse({ ok: true, orderId: result.orderId });
+
+    const order = await getOrderById(customerId, result.orderId);
+    return jsonResponse({ ok: true, orderId: result.orderId, order });
   } catch (error) {
     console.error("[api:orders/:id] PATCH failed", error);
     return errorResponse(

@@ -43,10 +43,38 @@ const reservationSchema = z.object({
     .min(1)
     .max(MAX_LINES_PER_ORDER),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
+  payment: z.enum(["pay_at_pickup", "card", "wallet"]).optional(),
+  paymentDetail: z.string().trim().max(80).optional(),
+  customerPhone: z.string().trim().max(24).optional(),
+  note: z.string().trim().max(300).optional(),
 });
 
 const orderIdSchema = z.string().trim().min(1).max(128);
 const ratingSchema = z.number().int().min(1).max(5);
+const reviewNoteSchema = z.string().trim().max(400).optional();
+
+/** Keeps only a masked hint of the payment instrument — never full numbers. */
+function safePaymentDetail(
+  method: "pay_at_pickup" | "card" | "wallet",
+  raw: string | undefined,
+) {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  if (method === "card") {
+    const digits = value.replace(/\D/g, "");
+    if (digits.length >= 4) return `Card •••• ${digits.slice(-4)}`;
+  }
+  if (method === "wallet") {
+    const digits = value.replace(/\D/g, "");
+    const brand = /jazz/i.test(value)
+      ? "JazzCash"
+      : /easy/i.test(value)
+        ? "EasyPaisa"
+        : "Mobile wallet";
+    if (digits.length >= 4) return `${brand} •••• ${digits.slice(-4)}`;
+  }
+  return value.slice(0, 80);
+}
 
 /* -------------------------------------------------------------------------- */
 /*                                   Dates                                    */
@@ -135,10 +163,20 @@ function toCustomerOrder(doc: OrderDoc, now: Date): CustomerOrder {
     originalTotal: doc.originalTotal,
     savings: doc.savings,
     placedAt: formatOrderTime(doc.createdAt, now),
+    placedAtIso: doc.createdAt.toISOString(),
+    statusUpdatedAt: formatOrderTime(doc.updatedAt ?? doc.createdAt, now),
     ...(doc.collectedAt
       ? { collectedOn: formatOrderTime(doc.collectedAt, now) }
       : {}),
+    ...(doc.cancelledAt
+      ? { cancelledOn: formatOrderTime(doc.cancelledAt, now) }
+      : {}),
     ...(doc.rating !== undefined ? { rating: doc.rating } : {}),
+    ...(doc.reviewNote ? { reviewNote: doc.reviewNote } : {}),
+    payment: doc.payment ?? "Pay at pickup",
+    ...(doc.paymentDetail ? { paymentDetail: doc.paymentDetail } : {}),
+    ...(doc.customerPhone ? { customerPhone: doc.customerPhone } : {}),
+    ...(doc.note ? { customerNote: doc.note } : {}),
     note: orderNote(doc),
   };
 }
@@ -155,6 +193,9 @@ function receiptFromOrder(order: OrderDoc): ReservationReceipt {
       qty: item.qty,
       pickup: item.pickup,
     })),
+    status: order.status,
+    payment: order.payment ?? "Pay at pickup",
+    ...(order.paymentDetail ? { paymentDetail: order.paymentDetail } : {}),
   };
 }
 
@@ -205,6 +246,30 @@ function computeImpact(orders: OrderDoc[]): ImpactStat[] {
  * Cached per-customer order history. Tagged with `orders:<customerId>` so
  * reservations, collections and ratings can invalidate it immediately.
  */
+/**
+ * Cached single-order read scoped to the signed-in customer. Shares the
+ * customer's orders tag so any collect/cancel/rate update invalidates it.
+ */
+export async function getOrderById(
+  customerId: string,
+  orderId: string,
+): Promise<CustomerOrder | null> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(ordersCacheTag(customerId));
+
+  const parsed = orderIdSchema.safeParse(orderId);
+  if (!parsed.success) return null;
+
+  const db = await getDb();
+  const doc = await db
+    .collection<OrderDoc>(COLLECTIONS.orders)
+    .findOne({ _id: parsed.data, customerId });
+  if (!doc) return null;
+
+  return toCustomerOrder(doc, new Date());
+}
+
 export async function getCustomerOrders(
   customerId: string,
 ): Promise<CustomerOrderHistory> {
@@ -296,6 +361,44 @@ export async function createReservation(
   }
 
   const { idempotencyKey } = parsed.data;
+  const paymentMethod = parsed.data.payment ?? "pay_at_pickup";
+  const rawDetail = parsed.data.paymentDetail?.trim();
+  if (paymentMethod !== "pay_at_pickup") {
+    const detailValue = paymentMethod === "card" ? rawDetail?.replace(/\D/g, "") : rawDetail;
+    if (!detailValue || detailValue.length < 4) {
+      return {
+        ok: false,
+        code: "INVALID_INPUT",
+        error:
+          paymentMethod === "card"
+            ? "Add the card details for this demo payment, or choose pay at pickup."
+            : "Choose a wallet and add the mobile number, or pay at pickup.",
+      };
+    }
+  }
+
+  const normalizedPhone = parsed.data.customerPhone
+    ? parsed.data.customerPhone.replace(/\D/g, "")
+    : undefined;
+  if (
+    parsed.data.customerPhone &&
+    (!normalizedPhone ||
+      normalizedPhone.length < 10 ||
+      normalizedPhone.length > 15)
+  ) {
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      error: "Enter a valid mobile number so the kitchen can reach you at pickup.",
+    };
+  }
+
+  const paymentDetail =
+    paymentMethod === "pay_at_pickup"
+      ? undefined
+      : safePaymentDetail(paymentMethod, rawDetail);
+  const customerNote = parsed.data.note?.trim() || undefined;
+
   const db = await getDb();
   const orders = db.collection<OrderDoc>(COLLECTIONS.orders);
   const deals = db.collection<DealDoc>(COLLECTIONS.deals);
@@ -372,6 +475,7 @@ export async function createReservation(
     dealId: doc._id,
     title: doc.title,
     restaurant: doc.restaurant,
+    ...(doc.restaurantId ? { restaurantId: doc.restaurantId } : {}),
     area: doc.area,
     image: doc.image,
     imageAlt: doc.imageAlt,
@@ -399,6 +503,10 @@ export async function createReservation(
     subtotal,
     originalTotal,
     savings: originalTotal - subtotal,
+    payment: paymentMethod === "pay_at_pickup" ? "Pay at pickup" : "Paid online",
+    ...(paymentDetail ? { paymentDetail } : {}),
+    ...(normalizedPhone ? { customerPhone: normalizedPhone } : {}),
+    ...(customerNote ? { note: customerNote } : {}),
     ...(idempotencyKey ? { idempotencyKey } : {}),
     createdAt: now,
     updatedAt: now,
@@ -495,13 +603,87 @@ export async function collectOrder(
   return { ok: true, orderId: updated._id };
 }
 
+/**
+ * Cancels an active reservation and releases its boxes back to the deals.
+ * Cancelling an already-collected or cancelled order is reported as not found.
+ */
+export async function cancelOrder(
+  customerId: string,
+  orderId: string,
+): Promise<OrderActionResult> {
+  const parsedId = orderIdSchema.safeParse(orderId);
+  if (!parsedId.success) {
+    return { ok: false, code: "INVALID_INPUT", error: "Invalid order reference." };
+  }
+
+  const db = await getDb();
+  const now = new Date();
+  const cancelled = await db
+    .collection<OrderDoc>(COLLECTIONS.orders)
+    .findOneAndUpdate(
+      {
+        _id: parsedId.data,
+        customerId,
+        status: { $in: ACTIVE_STATUSES },
+      },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledAt: now,
+          updatedAt: now,
+        },
+      },
+      { returnDocument: "before" },
+    );
+
+  if (!cancelled) {
+    return {
+      ok: false,
+      code: "NOT_FOUND",
+      error:
+        "That pickup can no longer be cancelled. Refresh to see your latest orders.",
+    };
+  }
+
+  const deals = db.collection<DealDoc>(COLLECTIONS.deals);
+  for (const item of cancelled.items) {
+    try {
+      const deal = await deals.findOne({ _id: item.dealId });
+      if (!deal) continue;
+      const nextLeft = deal.unitsLeft + item.qty;
+      const reactivate =
+        deal.listingStatus === "sold_out" && nextLeft > 0
+          ? { listingStatus: "live" as const, active: true }
+          : {};
+      await deals.updateOne(
+        { _id: item.dealId },
+        {
+          $set: {
+            unitsLeft: nextLeft,
+            ...reactivate,
+            updatedAt: now,
+          },
+        },
+      );
+    } catch (error) {
+      console.error(`[orders] failed to release stock for ${item.dealId}`, error);
+    }
+  }
+
+  return { ok: true, orderId: parsedId.data };
+}
+
 export async function rateOrder(
   customerId: string,
   orderId: string,
   rating: number,
+  reviewNote?: string,
 ): Promise<OrderActionResult> {
   const parsedId = orderIdSchema.safeParse(orderId);
   const parsedRating = ratingSchema.safeParse(rating);
+  const parsedNote = reviewNoteSchema.safeParse(
+    typeof reviewNote === "string" ? reviewNote.trim() : undefined,
+  );
   if (!parsedId.success || !parsedRating.success) {
     return {
       ok: false,
@@ -509,13 +691,27 @@ export async function rateOrder(
       error: "Choose a rating between 1 and 5 stars.",
     };
   }
+  if (!parsedNote.success) {
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      error: "Keep your review under 400 characters.",
+    };
+  }
 
+  const note = parsedNote.data?.trim();
   const db = await getDb();
   const updated = await db
     .collection<OrderDoc>(COLLECTIONS.orders)
     .findOneAndUpdate(
       { _id: parsedId.data, customerId, status: "collected" },
-      { $set: { rating: parsedRating.data, updatedAt: new Date() } },
+      {
+        $set: {
+          rating: parsedRating.data,
+          ...(note ? { reviewNote: note } : {}),
+          updatedAt: new Date(),
+        },
+      },
       { returnDocument: "after" },
     );
 

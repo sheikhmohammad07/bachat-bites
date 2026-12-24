@@ -893,7 +893,15 @@ export const adminAlerts: AdminAlert[] = [
   },
 ];
 
-export const adminActivityLog = [
+export type AdminActivity = {
+  id: string;
+  time: string;
+  actor: string;
+  action: string;
+  tone: "info" | "good" | "warn";
+};
+
+export const adminActivityLog: AdminActivity[] = [
   {
     id: "act-1",
     time: "11:09 AM",
@@ -931,7 +939,15 @@ export const adminActivityLog = [
   },
 ];
 
-export const adminNotifications = [
+export type AdminNotification = {
+  id: string;
+  title: string;
+  body: string;
+  time: string;
+  tone: "info" | "good" | "warn";
+};
+
+export const adminNotifications: AdminNotification[] = [
   {
     id: "an-1",
     title: "High-priority safety report",
@@ -955,7 +971,9 @@ export const adminNotifications = [
   },
 ];
 
-export const adminWeeklyBars = [
+export type AdminWeeklyBar = { day: string; value: number; amount: number };
+
+export const adminWeeklyBars: AdminWeeklyBar[] = [
   { day: "Mon", value: 58, amount: 142000 },
   { day: "Tue", value: 64, amount: 156400 },
   { day: "Wed", value: 61, amount: 149800 },
