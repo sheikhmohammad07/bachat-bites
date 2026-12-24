@@ -50,14 +50,14 @@ export function FinalCta() {
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <Link
-                  href="/#deals"
+                  href="/deals"
                   className="group inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-ink px-7 font-display text-base font-bold text-cream shadow-[4px_4px_0_0_#fbf5e9] transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none"
                 >
                   Find food near me
                   <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
                 </Link>
                 <Link
-                  href="/#for-restaurants"
+                  href="/signup"
                   className="inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-paper px-7 font-display text-base font-bold text-ink transition-colors hover:bg-leaf hover:text-cream"
                 >
                   List my kitchen

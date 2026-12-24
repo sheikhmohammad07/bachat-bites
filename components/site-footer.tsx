@@ -10,6 +10,8 @@ const exploreLinks = [
   { label: "For restaurants", href: "/#for-restaurants" },
   { label: "Our impact", href: "/#impact" },
   { label: "FAQs", href: "/#faq" },
+  { label: "Sign in", href: "/login" },
+  { label: "Create account", href: "/signup" },
 ];
 
 const partnerLinks = [

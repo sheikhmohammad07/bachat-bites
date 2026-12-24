@@ -183,7 +183,7 @@ function SidebarBody({
           className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream"
         >
           <LogOut className="h-4 w-4" />
-          Switch role
+          Sign out
         </Link>
         <div className="mt-2 flex items-center gap-3 rounded-2xl border-2 border-cream/10 bg-cream/[0.06] p-3">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-ink bg-cream font-display text-[0.7rem] font-extrabold text-ink">

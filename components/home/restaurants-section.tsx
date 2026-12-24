@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowRight,
   Check,
@@ -112,13 +113,13 @@ export function RestaurantsSection() {
           </ul>
 
           <div className="mt-9 flex flex-wrap items-center gap-4">
-            <a
-              href="mailto:partners@bachatbites.pk?subject=List%20my%20kitchen%20on%20Bachat%20Bites"
+            <Link
+              href="/signup"
               className="group inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-saffron px-7 font-display text-base font-bold text-ink shadow-pop transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none"
             >
               List your kitchen
               <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
-            </a>
+            </Link>
             <a
               href="mailto:salaam@bachatbites.pk?subject=Talk%20to%20the%20Bachat%20Bites%20team"
               className="inline-flex h-14 items-center gap-2 rounded-full border-2 border-ink bg-paper px-7 font-display text-base font-bold text-ink transition-colors hover:bg-ink hover:text-cream"
@@ -129,7 +130,13 @@ export function RestaurantsSection() {
 
           <p className="mt-5 flex items-start gap-2 text-xs font-semibold leading-relaxed text-ink-soft">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-leaf" />
-            Onboarding takes under 10 minutes · No setup or monthly fees
+            Onboarding takes under 10 minutes · No setup or monthly fees ·{" "}
+            <Link
+              href="/login"
+              className="font-bold text-leaf underline decoration-saffron decoration-2 underline-offset-4 hover:text-ink"
+            >
+              Already a partner? Sign in
+            </Link>
           </p>
         </div>
 

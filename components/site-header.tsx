@@ -16,7 +16,8 @@ const links = [
 
 const mobileExtra = [
   { label: "FAQs", href: "/#faq" },
-  { label: "Log in", href: "/login" },
+  { label: "Sign in", href: "/login" },
+  { label: "Create account", href: "/signup" },
 ];
 
 export function SiteHeader() {
@@ -70,9 +71,16 @@ export function SiteHeader() {
         <div className="flex items-center gap-2 sm:gap-3">
           <Link
             href="/login"
-            className="hidden rounded-full px-3.5 py-2 text-sm font-bold text-ink-soft transition-colors hover:bg-paper hover:text-ink md:inline-flex"
+            className="hidden rounded-full px-3 py-2 text-sm font-bold text-ink-soft transition-colors hover:bg-paper hover:text-ink md:inline-flex"
           >
-            Log in
+            Sign in
+          </Link>
+
+          <Link
+            href="/signup"
+            className="hidden h-11 items-center rounded-full border-2 border-ink bg-paper px-4 font-display text-sm font-bold text-ink transition-colors hover:bg-saffron md:inline-flex"
+          >
+            Sign up
           </Link>
 
           <button

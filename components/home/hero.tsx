@@ -82,7 +82,7 @@ export function Hero() {
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <Link
-              href="/#deals"
+              href="/deals"
               className="group inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-saffron px-7 font-display text-base font-bold text-ink shadow-pop transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none"
             >
               Order food
@@ -96,6 +96,23 @@ export function Hero() {
               <Store className="h-5 w-5" />
             </Link>
           </div>
+
+          <p className="mt-4 text-xs font-semibold text-ink-soft">
+            New here?{" "}
+            <Link
+              href="/signup"
+              className="font-display font-extrabold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
+            >
+              Create a free account
+            </Link>{" "}
+            · Already a member?{" "}
+            <Link
+              href="/login"
+              className="font-display font-extrabold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
+            >
+              Sign in
+            </Link>
+          </p>
 
           <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-ink-soft">
             <span className="inline-flex items-center gap-1.5">
