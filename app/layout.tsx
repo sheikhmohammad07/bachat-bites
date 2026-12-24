@@ -9,9 +9,6 @@ import {
 } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/cart-provider";
-import { SiteHeader } from "@/components/site-header";
-import { SiteFooter } from "@/components/site-footer";
-import { BagDrawer, CartToast } from "@/components/bag-drawer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -89,22 +86,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} ${fraunces.variable} ${nastaliq.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-cream font-sans text-ink">
-        <CartProvider>
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:font-bold focus:text-cream"
-          >
-            Skip to content
-          </a>
-          <SiteHeader />
-          <main id="main-content" className="flex-1">
-            {children}
-          </main>
-          <SiteFooter />
-          <BagDrawer />
-          <CartToast />
-        </CartProvider>
+      <body className="min-h-full bg-cream font-sans text-ink">
+        <CartProvider>{children}</CartProvider>
       </body>
     </html>
   );

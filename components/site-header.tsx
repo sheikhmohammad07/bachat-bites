@@ -7,11 +7,16 @@ import { useCart } from "@/components/cart-provider";
 import { ArrowRight, Bag, Close, Menu } from "@/components/icons";
 
 const links = [
-  { label: "Deals", href: "/#deals" },
+  { label: "Deals", href: "/deals" },
   { label: "How it works", href: "/#how-it-works" },
   { label: "Restaurants", href: "/#for-restaurants" },
   { label: "Impact", href: "/#impact" },
+  { label: "My orders", href: "/orders" },
+];
+
+const mobileExtra = [
   { label: "FAQs", href: "/#faq" },
+  { label: "Log in", href: "/login" },
 ];
 
 export function SiteHeader() {
@@ -63,6 +68,13 @@ export function SiteHeader() {
 
         {/* Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <Link
+            href="/login"
+            className="hidden rounded-full px-3.5 py-2 text-sm font-bold text-ink-soft transition-colors hover:bg-paper hover:text-ink md:inline-flex"
+          >
+            Log in
+          </Link>
+
           <button
             type="button"
             onClick={open}
@@ -78,7 +90,7 @@ export function SiteHeader() {
           </button>
 
           <Link
-            href="/#deals"
+            href="/deals"
             className="hidden h-11 items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 font-display text-sm font-bold text-cream shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-leaf hover:shadow-none sm:inline-flex"
           >
             Order food
@@ -105,7 +117,7 @@ export function SiteHeader() {
           className="animate-rise border-t-2 border-ink/10 bg-cream/95 lg:hidden"
         >
           <nav aria-label="Mobile" className="wrap flex flex-col gap-1 py-4">
-            {links.map((link) => (
+            {[...links, ...mobileExtra].map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
@@ -117,7 +129,7 @@ export function SiteHeader() {
               </Link>
             ))}
             <Link
-              href="/#deals"
+              href="/deals"
               onClick={() => setMobileOpen(false)}
               className="mt-3 inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm"
             >

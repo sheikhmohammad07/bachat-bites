@@ -22,6 +22,7 @@ type CartContextValue = {
   originalTotal: number;
   savings: number;
   add: (deal: Deal) => void;
+  addMany: (deal: Deal, qty: number) => void;
   setQty: (id: string, qty: number) => void;
   remove: (id: string) => void;
   clear: () => void;
@@ -129,6 +130,37 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [lines, notify],
   );
 
+  const addMany = useCallback(
+    (deal: Deal, qty: number) => {
+      const cap = Math.max(0, Math.min(MAX_PER_DEAL, deal.unitsLeft));
+      if (cap === 0) {
+        notify(`${deal.title} is sold out`);
+        return;
+      }
+      const wanted = Math.max(1, Math.round(qty));
+      const existing = lines.find((line) => line.deal.id === deal.id);
+      const room = cap - (existing?.qty ?? 0);
+      if (room <= 0) {
+        notify(`Only ${cap} × ${deal.title} allowed per rescue`);
+        return;
+      }
+      const added = Math.min(wanted, room);
+      setLines((prev) => {
+        const found = prev.find((line) => line.deal.id === deal.id);
+        if (found) {
+          return prev.map((line) =>
+            line.deal.id === deal.id
+              ? { ...line, qty: Math.min(cap, line.qty + added) }
+              : line,
+          );
+        }
+        return [...prev, { deal, qty: added }];
+      });
+      notify(`Added ${added} × ${deal.title} to your bag`);
+    },
+    [lines, notify],
+  );
+
   const setQty = useCallback((id: string, qty: number) => {
     setLines((prev) => {
       if (qty <= 0) return prev.filter((line) => line.deal.id !== id);
@@ -168,6 +200,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       originalTotal: totals.originalTotal,
       savings: totals.originalTotal - totals.subtotal,
       add,
+      addMany,
       setQty,
       remove,
       clear,
@@ -181,6 +214,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       lines,
       totals,
       add,
+      addMany,
       setQty,
       remove,
       clear,

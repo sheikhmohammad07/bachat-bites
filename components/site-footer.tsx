@@ -4,7 +4,8 @@ import { NewsletterForm } from "@/components/newsletter-form";
 import { MapPin, ShieldCheck } from "@/components/icons";
 
 const exploreLinks = [
-  { label: "Today’s deals", href: "/#deals" },
+  { label: "Today’s deals", href: "/deals" },
+  { label: "My orders", href: "/orders" },
   { label: "How it works", href: "/#how-it-works" },
   { label: "For restaurants", href: "/#for-restaurants" },
   { label: "Our impact", href: "/#impact" },
@@ -12,6 +13,8 @@ const exploreLinks = [
 ];
 
 const partnerLinks = [
+  { label: "Partner dashboard", href: "/restaurant" },
+  { label: "Admin console", href: "/admin" },
   {
     label: "List your kitchen",
     href: "mailto:partners@bachatbites.pk?subject=List%20my%20kitchen%20on%20Bachat%20Bites",
