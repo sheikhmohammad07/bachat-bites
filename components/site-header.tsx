@@ -1,0 +1,131 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Logo } from "@/components/logo";
+import { useCart } from "@/components/cart-provider";
+import { ArrowRight, Bag, Close, Menu } from "@/components/icons";
+
+const links = [
+  { label: "Deals", href: "/#deals" },
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "Restaurants", href: "/#for-restaurants" },
+  { label: "Impact", href: "/#impact" },
+  { label: "FAQs", href: "/#faq" },
+];
+
+export function SiteHeader() {
+  const { count, open } = useCart();
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
+  return (
+    <header
+      className={`sticky top-0 z-50 border-b-2 backdrop-blur-xl transition-[background-color,border-color,box-shadow] duration-300 ${
+        scrolled || mobileOpen
+          ? "border-ink/10 bg-cream/90 shadow-[0_12px_32px_-24px_rgba(20,35,27,0.6)]"
+          : "border-transparent bg-cream/65"
+      }`}
+    >
+      <div className="wrap flex h-[4.5rem] items-center justify-between gap-4">
+        <Logo />
+
+        {/* Desktop nav */}
+        <nav
+          aria-label="Primary"
+          className="hidden items-center gap-0.5 rounded-full border-2 border-ink/10 bg-paper/70 p-1.5 lg:flex"
+        >
+          {links.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="rounded-full px-3.5 py-2 text-sm font-bold text-ink-soft transition-colors hover:bg-ink hover:text-cream"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        {/* Actions */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={open}
+            aria-label={`Open rescue bag, ${count} ${count === 1 ? "item" : "items"}`}
+            className="relative grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-paper transition-colors hover:bg-saffron"
+          >
+            <Bag className="h-5 w-5" />
+            {count > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 grid h-6 min-w-6 place-items-center rounded-full border-2 border-ink bg-chili px-1 text-[0.7rem] font-extrabold text-cream">
+                {count}
+              </span>
+            )}
+          </button>
+
+          <a
+            href="/#deals"
+            className="hidden h-11 items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 font-display text-sm font-bold text-cream shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-leaf hover:shadow-none sm:inline-flex"
+          >
+            Order food
+            <ArrowRight className="h-4 w-4" />
+          </a>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((value) => !value)}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-nav"
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            className="grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-paper transition-colors hover:bg-saffron lg:hidden"
+          >
+            {mobileOpen ? <Close className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile nav */}
+      {mobileOpen && (
+        <div
+          id="mobile-nav"
+          className="animate-rise border-t-2 border-ink/10 bg-cream/95 lg:hidden"
+        >
+          <nav aria-label="Mobile" className="wrap flex flex-col gap-1 py-4">
+            {links.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-between rounded-2xl px-4 py-3 font-display text-lg font-bold text-ink transition-colors hover:bg-cream-deep"
+              >
+                {link.label}
+                <ArrowRight className="h-4 w-4 text-ink-soft" />
+              </a>
+            ))}
+            <a
+              href="/#deals"
+              onClick={() => setMobileOpen(false)}
+              className="mt-3 inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm"
+            >
+              Order food
+              <ArrowRight className="h-5 w-5" />
+            </a>
+          </nav>
+        </div>
+      )}
+    </header>
+  );
+}
