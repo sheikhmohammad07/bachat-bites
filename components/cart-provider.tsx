@@ -59,18 +59,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   // Restore the bag saved on this device (after mount, so SSR markup stays stable).
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setLines(parsed.filter(isBagLine).slice(0, 12));
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed: unknown = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const restored = parsed.filter(isBagLine).slice(0, 12);
+            if (restored.length > 0) {
+              setLines((prev) => (prev.length > 0 ? prev : restored));
+            }
+          }
         }
+      } catch {
+        // Storage unavailable or corrupt — start with an empty bag.
       }
-    } catch {
-      // Storage unavailable or corrupt — start with an empty bag.
-    }
-    setHydrated(true);
+      setHydrated(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import {
   ArrowRight,
   Check,
@@ -39,12 +40,12 @@ export function Hero() {
               <span className="absolute inline-flex h-full w-full rounded-full bg-leaf opacity-60 motion-safe:animate-ping" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-leaf" />
             </span>
-            Pakistan’s surplus-food marketplace
+            Karachi’s surplus-food marketplace
             <span className="text-ink/20" aria-hidden="true">
               |
             </span>
             <span className="font-semibold text-ink-soft">
-              Lahore · Karachi · Islamabad
+              Pickup across the city
             </span>
           </div>
 
@@ -70,29 +71,30 @@ export function Hero() {
           </h1>
 
           <p className="mt-8 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">
-            Your favourite kitchens made a little extra today. Grab it for{" "}
+            Your favourite Karachi kitchens made a little extra today. Grab it
+            for{" "}
             <span className="font-serif text-[1.12em] font-semibold italic text-leaf">
               up to 60% off
             </span>{" "}
             — packed fresh, never reheated. They waste less, you pay less, and
-            Pakistan wins twice.
+            Karachi wins twice.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <a
+            <Link
               href="/#deals"
               className="group inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-saffron px-7 font-display text-base font-bold text-ink shadow-pop transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none"
             >
               Order food
               <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
-            </a>
-            <a
+            </Link>
+            <Link
               href="/#for-restaurants"
               className="inline-flex h-14 items-center gap-2.5 rounded-full border-2 border-ink bg-paper px-7 font-display text-base font-bold text-ink transition-colors hover:bg-ink hover:text-cream"
             >
               I’m a restaurant
               <Store className="h-5 w-5" />
-            </a>
+            </Link>
           </div>
 
           <p className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-semibold text-ink-soft">
@@ -196,21 +198,21 @@ export function Hero() {
                   Rescue of the day
                 </span>
                 <span className="rounded-full border-2 border-ink bg-chili px-2 py-0.5 text-[0.68rem] font-extrabold text-cream">
-                  −59%
+                  −58%
                 </span>
               </div>
               <p className="mt-2 font-display text-[1.08rem] font-extrabold leading-tight">
-                Family Dawat Box
+                Chicken Biryani Jumbo Box
               </p>
               <p className="text-xs font-semibold text-ink-soft">
-                Dastarkhwan Foods · Gulberg III
+                Biryani Bazaar · Bahadurabad
               </p>
               <div className="mt-2.5 flex items-baseline gap-2">
                 <span className="font-display text-2xl font-extrabold">
-                  Rs. 549
+                  Rs. 499
                 </span>
                 <span className="text-sm font-semibold text-ink-soft/70 line-through">
-                  Rs. 1,350
+                  Rs. 1,200
                 </span>
               </div>
             </div>

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useCart } from "@/components/cart-provider";
 import {
   ArrowRight,
@@ -16,11 +17,9 @@ import {
 } from "@/components/icons";
 import {
   categories,
-  cities,
-  dealsByCity,
+  deals,
   formatRs,
   type Category,
-  type City,
   type Deal,
 } from "@/lib/data";
 
@@ -184,28 +183,25 @@ function DealCard({
 }
 
 export function DealsSection() {
-  const [city, setCity] = useState<City>("Lahore");
   const [category, setCategory] = useState<Category>("All");
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState<string[]>([]);
 
-  const cityDeals = useMemo(() => dealsByCity(city), [city]);
-
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return cityDeals.filter((deal) => {
+    return deals.filter((deal) => {
       const matchesCategory =
         category === "All" || deal.cuisine === category;
       const haystack =
         `${deal.title} ${deal.restaurant} ${deal.area} ${deal.cuisine} ${deal.description}`.toLowerCase();
       return matchesCategory && (needle === "" || haystack.includes(needle));
     });
-  }, [cityDeals, category, query]);
+  }, [category, query]);
 
   const countFor = (option: Category) =>
     option === "All"
-      ? cityDeals.length
-      : cityDeals.filter((deal) => deal.cuisine === option).length;
+      ? deals.length
+      : deals.filter((deal) => deal.cuisine === option).length;
 
   const toggleSave = (id: string) =>
     setSaved((prev) =>
@@ -221,12 +217,12 @@ export function DealsSection() {
   return (
     <section id="deals" className="relative scroll-mt-24 py-20 sm:py-24">
       <div className="wrap">
-        {/* Heading + city switcher */}
+        {/* Heading + coverage card */}
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
             <p className="eyebrow text-leaf">
               <span className="h-2 w-2 rounded-full bg-chili motion-safe:animate-pulse" />
-              Live right now
+              Live right now in Karachi
             </p>
             <h2 className="mt-3 font-display text-4xl font-extrabold tracking-tight sm:text-5xl">
               Today’s rescues,{" "}
@@ -235,44 +231,27 @@ export function DealsSection() {
               </span>
             </h2>
             <p className="mt-4 text-ink-soft sm:text-lg">
-              Fresh surplus boxes from top-rated kitchens — listed today,
-              picked up today. When they’re gone, they’re gone.
+              Fresh surplus boxes from Karachi’s top-rated kitchens — listed
+              today, picked up today. When they’re gone, they’re gone.
             </p>
           </div>
 
-          <div className="flex flex-col items-start gap-2 lg:items-end">
-            <div
-              role="group"
-              aria-label="Choose your city"
-              className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-[1.6rem] border-2 border-ink bg-paper p-1.5 shadow-pop-sm sm:rounded-full"
-            >
-              {cities.map((option) => {
-                const active = city === option;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setCity(option)}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
-                      active
-                        ? "bg-ink text-cream"
-                        : "text-ink hover:bg-cream-deep"
-                    }`}
-                  >
-                    {option}
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 rounded-full bg-saffron"
-                      />
-                    )}
-                  </button>
-                );
-              })}
+          <div className="flex w-fit max-w-full flex-col items-start gap-2">
+            <div className="inline-flex items-center gap-3 rounded-[1.5rem] border-2 border-ink bg-paper py-2.5 pl-3 pr-5 shadow-pop-sm">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border-2 border-ink bg-saffron">
+                <MapPin className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="font-display text-base font-extrabold leading-none tracking-tight">
+                  Karachi <span className="text-ink-soft">only</span>
+                </p>
+                <p className="mt-1 text-xs font-semibold text-ink-soft">
+                  8 neighbourhoods · Pickup only
+                </p>
+              </div>
             </div>
-            <p className="text-xs font-semibold text-ink-soft">
-              Pickup only — no delivery fees, ever.
+            <p className="pl-1 text-xs font-semibold text-ink-soft">
+              No delivery fees, ever.
             </p>
           </div>
         </div>
@@ -349,8 +328,8 @@ export function DealsSection() {
             </h3>
             <p className="mt-2 max-w-md text-sm leading-relaxed text-ink-soft">
               {query.trim() !== ""
-                ? `We couldn’t find “${query.trim()}” in ${city} today.`
-                : `No ${category} boxes left in ${city} right now.`}{" "}
+                ? `We couldn’t find “${query.trim()}” in Karachi today.`
+                : `No ${category} boxes left in Karachi right now.`}{" "}
               Try another filter — new boxes drop every afternoon.
             </p>
             <button
@@ -364,7 +343,7 @@ export function DealsSection() {
           </div>
         ) : (
           <div
-            key={`${city}|${category}`}
+            key={category}
             className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
           >
             {filtered.map((deal, index) => (
@@ -388,15 +367,14 @@ export function DealsSection() {
           aria-live="polite"
           className="mt-9 text-center text-sm text-ink-soft"
         >
-          Showing {filtered.length} of {cityDeals.length} live rescues in{" "}
-          {city}
+          Showing {filtered.length} of {deals.length} live rescues in Karachi
           {hasFilters ? " with your filters" : ""}.{" "}
-          <a
+          <Link
             href="/#for-restaurants"
             className="font-bold text-leaf underline decoration-saffron decoration-2 underline-offset-4 transition-colors hover:text-ink"
           >
             Know a kitchen with surplus? Send them our way →
-          </a>
+          </Link>
         </p>
       </div>
     </section>

@@ -37,24 +37,24 @@ const bars = [
 
 const listings = [
   {
-    name: "Family Dawat Box",
-    meta: "Rs. 549 · 8 left",
+    name: "Chicken Biryani Jumbo Box",
+    meta: "Rs. 499 · 8 left",
     image: unsplashPhoto("1631515243349-e0cb75fb8d3a", 200),
     alt: "Chicken biryani box",
     live: true,
   },
   {
-    name: "Naan & Karahi Combo",
+    name: "Naan, Karahi & Samosa Combo",
     meta: "Rs. 349 · Sold out",
     image: unsplashPhoto("1613292443284-8d10ef9383fe", 200),
     alt: "Naan, karahi and samosa combo",
     live: false,
   },
   {
-    name: "Mixed Grill Tray (family)",
-    meta: "Rs. 1,299 · 3 left",
-    image: unsplashPhoto("1555939594-58d7cb561ad1", 200),
-    alt: "Family mixed grill tray",
+    name: "Bun & Curry Combo",
+    meta: "Rs. 299 · 3 left",
+    image: unsplashPhoto("1606491956689-2ea866880c84", 200),
+    alt: "Bun and curry combo box",
     live: true,
   },
 ];
@@ -164,7 +164,7 @@ export function RestaurantsSection() {
                   Salaam, Usman
                 </p>
                 <p className="mt-0.5 text-xs font-semibold text-ink-soft">
-                  Dastarkhwan Foods · Gulberg III, Lahore
+                  Dastarkhwan Foods · Clifton, Karachi
                 </p>
               </div>
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border-2 border-ink bg-leaf font-display text-sm font-extrabold text-cream">

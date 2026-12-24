@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { useCart } from "@/components/cart-provider";
 import { ArrowRight, Bag, Close, Menu } from "@/components/icons";
@@ -50,13 +51,13 @@ export function SiteHeader() {
           className="hidden items-center gap-0.5 rounded-full border-2 border-ink/10 bg-paper/70 p-1.5 lg:flex"
         >
           {links.map((link) => (
-            <a
+            <Link
               key={link.href}
               href={link.href}
               className="rounded-full px-3.5 py-2 text-sm font-bold text-ink-soft transition-colors hover:bg-ink hover:text-cream"
             >
               {link.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
@@ -76,13 +77,13 @@ export function SiteHeader() {
             )}
           </button>
 
-          <a
+          <Link
             href="/#deals"
             className="hidden h-11 items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 font-display text-sm font-bold text-cream shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:bg-leaf hover:shadow-none sm:inline-flex"
           >
             Order food
             <ArrowRight className="h-4 w-4" />
-          </a>
+          </Link>
 
           <button
             type="button"
@@ -105,7 +106,7 @@ export function SiteHeader() {
         >
           <nav aria-label="Mobile" className="wrap flex flex-col gap-1 py-4">
             {links.map((link) => (
-              <a
+              <Link
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileOpen(false)}
@@ -113,16 +114,16 @@ export function SiteHeader() {
               >
                 {link.label}
                 <ArrowRight className="h-4 w-4 text-ink-soft" />
-              </a>
+              </Link>
             ))}
-            <a
+            <Link
               href="/#deals"
               onClick={() => setMobileOpen(false)}
               className="mt-3 inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm"
             >
               Order food
               <ArrowRight className="h-5 w-5" />
-            </a>
+            </Link>
           </nav>
         </div>
       )}

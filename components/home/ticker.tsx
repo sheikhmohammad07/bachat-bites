@@ -5,7 +5,7 @@ const items = [
   "Baker’s dozen at 55% off",
   "Grill platters · half price",
   "12,480 meals rescued so far",
-  "Live in Lahore · Karachi · Islamabad",
+  "Now live across Karachi",
   "Good food, never wasted",
 ];
 

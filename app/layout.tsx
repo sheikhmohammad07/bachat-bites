@@ -45,7 +45,7 @@ const nastaliq = Noto_Nastaliq_Urdu({
 
 const title = "Bachat Bites — Achha khana. Aadhi qeemat.";
 const description =
-  "Bachat Bites is Pakistan’s surplus-food marketplace. Rescue fresh, same-day surplus meals from top-rated restaurants, bakeries and kitchens in Lahore, Karachi & Islamabad at up to 60% off.";
+  "Bachat Bites is Karachi’s surplus-food marketplace. Rescue fresh, same-day surplus meals from top-rated restaurants, bakeries and kitchens across Karachi at up to 60% off.";
 
 export const metadata: Metadata = {
   title: {
@@ -56,13 +56,13 @@ export const metadata: Metadata = {
   applicationName: "Bachat Bites",
   keywords: [
     "Bachat Bites",
-    "food waste Pakistan",
-    "surplus food",
-    "discounted food Lahore",
+    "food waste Karachi",
+    "surplus food Karachi",
+    "discounted food Karachi",
     "food rescue",
     "restaurant deals Karachi",
-    "Islamabad food deals",
-    "food waste app",
+    "Karachi food deals",
+    "food waste Pakistan",
   ],
   openGraph: {
     title,

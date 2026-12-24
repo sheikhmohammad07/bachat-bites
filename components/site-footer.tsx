@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { NewsletterForm } from "@/components/newsletter-form";
 import { MapPin, ShieldCheck } from "@/components/icons";
@@ -45,8 +46,9 @@ export function SiteFooter() {
           <div className="sm:col-span-2 lg:col-span-1">
             <Logo light />
             <p className="mt-5 max-w-xs text-sm leading-relaxed text-cream/70">
-              Pakistan’s surplus-food marketplace. We help kitchens sell what
-              they’d otherwise waste — and help you eat brilliantly for less.
+              Karachi’s surplus-food marketplace. We help local kitchens sell
+              what they’d otherwise waste — and help you eat brilliantly for
+              less.
             </p>
             <p
               dir="rtl"
@@ -57,7 +59,8 @@ export function SiteFooter() {
             </p>
             <p className="mt-1 flex items-start gap-2 text-xs font-semibold leading-relaxed text-cream/60">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-saffron" />
-              Gulberg III, Lahore · Clifton, Karachi · F-7, Islamabad
+              Pickup across 8 Karachi neighbourhoods — Clifton, Bahadurabad,
+              Gulshan-e-Iqbal, DHA &amp; more
             </p>
           </div>
 
@@ -69,12 +72,12 @@ export function SiteFooter() {
             <ul className="mt-5 space-y-3">
               {exploreLinks.map((link) => (
                 <li key={link.label}>
-                  <a
+                  <Link
                     href={link.href}
                     className="text-sm font-medium text-cream/70 transition-colors hover:text-saffron"
                   >
                     {link.label}
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -88,12 +91,21 @@ export function SiteFooter() {
             <ul className="mt-5 space-y-3">
               {partnerLinks.map((link) => (
                 <li key={link.label}>
-                  <a
-                    href={link.href}
-                    className="text-sm font-medium text-cream/70 transition-colors hover:text-saffron"
-                  >
-                    {link.label}
-                  </a>
+                  {link.href.startsWith("mailto:") ? (
+                    <a
+                      href={link.href}
+                      className="text-sm font-medium text-cream/70 transition-colors hover:text-saffron"
+                    >
+                      {link.label}
+                    </a>
+                  ) : (
+                    <Link
+                      href={link.href}
+                      className="text-sm font-medium text-cream/70 transition-colors hover:text-saffron"
+                    >
+                      {link.label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -117,7 +129,7 @@ export function SiteFooter() {
             <span className="text-chili" aria-hidden="true">
               ♥
             </span>{" "}
-            in Lahore, Pakistan
+            in Karachi, Pakistan
           </p>
           <p className="inline-flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-saffron" />
