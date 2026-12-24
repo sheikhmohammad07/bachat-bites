@@ -51,6 +51,19 @@ function isBagLine(value: unknown): value is BagLine {
   );
 }
 
+/** Quantity ceiling for a deal: min(4, whatever the kitchen has left). */
+function capForDeal(deal: Deal) {
+  const stock = Number.isFinite(deal.unitsLeft) ? deal.unitsLeft : 0;
+  return Math.max(0, Math.min(MAX_PER_DEAL, Math.floor(stock)));
+}
+
+function restoreLine(line: BagLine): BagLine | null {
+  const cap = capForDeal(line.deal);
+  if (cap <= 0) return null;
+  const qty = Math.min(cap, Math.max(1, Math.round(line.qty)));
+  return { ...line, qty };
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<BagLine[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -66,7 +79,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (raw) {
           const parsed: unknown = JSON.parse(raw);
           if (Array.isArray(parsed)) {
-            const restored = parsed.filter(isBagLine).slice(0, 12);
+            const restored = parsed
+              .filter(isBagLine)
+              .map(restoreLine)
+              .filter((line): line is BagLine => line !== null)
+              .slice(0, 12);
             if (restored.length > 0) {
               setLines((prev) => (prev.length > 0 ? prev : restored));
             }
@@ -108,8 +125,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback(
     (deal: Deal) => {
+      const cap = capForDeal(deal);
+      if (cap <= 0) {
+        notify(`${deal.title} is sold out for today`);
+        return;
+      }
       const existing = lines.find((line) => line.deal.id === deal.id);
-      const cap = Math.min(MAX_PER_DEAL, deal.unitsLeft);
       if (existing && existing.qty >= cap) {
         notify(`Only ${cap} × ${deal.title} allowed per rescue`);
         return;
@@ -119,7 +140,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (found) {
           return prev.map((line) =>
             line.deal.id === deal.id
-              ? { ...line, qty: Math.min(cap, line.qty + 1) }
+              ? { deal, qty: Math.min(cap, line.qty + 1) }
               : line,
           );
         }
@@ -132,9 +153,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const addMany = useCallback(
     (deal: Deal, qty: number) => {
-      const cap = Math.max(0, Math.min(MAX_PER_DEAL, deal.unitsLeft));
+      const cap = capForDeal(deal);
       if (cap === 0) {
-        notify(`${deal.title} is sold out`);
+        notify(`${deal.title} is sold out for today`);
         return;
       }
       const wanted = Math.max(1, Math.round(qty));
@@ -150,7 +171,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         if (found) {
           return prev.map((line) =>
             line.deal.id === deal.id
-              ? { ...line, qty: Math.min(cap, line.qty + added) }
+              ? { deal, qty: Math.min(cap, line.qty + added) }
               : line,
           );
         }
@@ -164,10 +185,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const setQty = useCallback((id: string, qty: number) => {
     setLines((prev) => {
       if (qty <= 0) return prev.filter((line) => line.deal.id !== id);
-      return prev.map((line) => {
-        if (line.deal.id !== id) return line;
-        const cap = Math.min(MAX_PER_DEAL, line.deal.unitsLeft);
-        return { ...line, qty: Math.min(cap, Math.max(1, Math.round(qty))) };
+      return prev.flatMap((line) => {
+        if (line.deal.id !== id) return [line];
+        const cap = capForDeal(line.deal);
+        if (cap <= 0) return [];
+        return [
+          {
+            ...line,
+            qty: Math.min(cap, Math.max(1, Math.round(qty))),
+          },
+        ];
       });
     });
   }, []);

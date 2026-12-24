@@ -72,10 +72,15 @@ export function DealCard({ deal }: { deal: Deal }) {
   const { saved, toggleSave } = useSavedDeal(deal.id);
 
   const discount = Math.round((1 - deal.price / deal.originalPrice) * 100);
-  const claimed = Math.round(
-    ((deal.unitsTotal - deal.unitsLeft) / deal.unitsTotal) * 100,
+  const soldOut = deal.unitsLeft <= 0;
+  const claimed = Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round(((deal.unitsTotal - deal.unitsLeft) / deal.unitsTotal) * 100),
+    ),
   );
-  const lowStock = deal.unitsLeft <= 4;
+  const lowStock = !soldOut && deal.unitsLeft <= 4;
   const detailHref = `/deals/${deal.id}`;
 
   return (
@@ -186,17 +191,27 @@ export function DealCard({ deal }: { deal: Deal }) {
         {/* Stock */}
         <div className="mt-4">
           <div className="flex items-center justify-between gap-2 text-xs font-bold">
-            <span className={lowStock ? "text-chili" : "text-leaf"}>
-              {lowStock
-                ? `Hurry — only ${deal.unitsLeft} left`
-                : `${deal.unitsLeft} of ${deal.unitsTotal} left`}
+            <span
+              className={
+                soldOut
+                  ? "text-ink-soft"
+                  : lowStock
+                    ? "text-chili"
+                    : "text-leaf"
+              }
+            >
+              {soldOut
+                ? "Sold out for today"
+                : lowStock
+                  ? `Hurry — only ${deal.unitsLeft} left`
+                  : `${deal.unitsLeft} of ${deal.unitsTotal} left`}
             </span>
             <span className="text-ink-soft">{claimed}% claimed</span>
           </div>
           <div className="mt-1.5 h-2.5 overflow-hidden rounded-full border-2 border-ink/10 bg-cream-deep">
             <div
               className={`h-full rounded-full ${
-                lowStock ? "bg-chili" : "bg-saffron"
+                soldOut ? "bg-ink/25" : lowStock ? "bg-chili" : "bg-saffron"
               }`}
               style={{ width: `${claimed}%` }}
             />
@@ -221,10 +236,11 @@ export function DealCard({ deal }: { deal: Deal }) {
           <button
             type="button"
             onClick={() => add(deal)}
-            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 font-display text-sm font-bold text-cream transition-all hover:bg-leaf hover:shadow-pop-sm"
+            disabled={soldOut}
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 font-display text-sm font-bold text-cream transition-all hover:bg-leaf hover:shadow-pop-sm disabled:cursor-not-allowed disabled:border-ink/20 disabled:bg-cream-deep disabled:text-ink-soft disabled:hover:shadow-none"
           >
-            Reserve
-            <ArrowRight className="h-4 w-4" />
+            {soldOut ? "Sold out" : "Reserve"}
+            {!soldOut && <ArrowRight className="h-4 w-4" />}
           </button>
         </div>
       </div>

@@ -9,9 +9,9 @@ import {
   MapPin,
   Search,
 } from "@/components/icons";
-import { categories, deals, type Category } from "@/lib/data";
+import { categories, type Category, type Deal } from "@/lib/data";
 
-export function DealsSection() {
+export function DealsSection({ deals }: { deals: Deal[] }) {
   const [category, setCategory] = useState<Category>("All");
   const [query, setQuery] = useState("");
 
@@ -24,7 +24,7 @@ export function DealsSection() {
         `${deal.title} ${deal.restaurant} ${deal.area} ${deal.cuisine} ${deal.description}`.toLowerCase();
       return matchesCategory && (needle === "" || haystack.includes(needle));
     });
-  }, [category, query]);
+  }, [category, query, deals]);
 
   const countFor = (option: Category) =>
     option === "All"

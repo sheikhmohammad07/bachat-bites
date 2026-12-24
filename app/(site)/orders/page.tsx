@@ -9,7 +9,13 @@ import {
   Star,
   Store,
 } from "@/components/icons";
-import { customerImpact, favouriteKitchens } from "@/lib/customer-data";
+import { favouriteKitchens } from "@/lib/customer-data";
+import type { CustomerOrdersView } from "@/lib/orders";
+import {
+  getCurrentCustomer,
+  getCurrentCustomerId,
+} from "@/lib/server/customers";
+import { getCustomerOrders } from "@/lib/server/orders";
 
 export const metadata: Metadata = {
   title: "My orders — Bachat Bites",
@@ -17,7 +23,15 @@ export const metadata: Metadata = {
     "Track your active pickups and revisit past rescues. Your pickup codes, pickup windows and savings all in one place.",
 };
 
-export default function OrdersPage() {
+export default async function OrdersPage() {
+  const customerId = await getCurrentCustomerId();
+  const [profile, history] = await Promise.all([
+    getCurrentCustomer(),
+    getCustomerOrders(customerId),
+  ]);
+  const view: CustomerOrdersView = { profile, ...history };
+  const firstName = profile.name.split(" ")[0] || profile.name;
+
   return (
     <div className="relative overflow-hidden">
       <div
@@ -42,7 +56,7 @@ export default function OrdersPage() {
               Your rescue history
             </p>
             <h1 className="mt-3 font-display text-4xl font-extrabold leading-[1.03] tracking-tight sm:text-5xl">
-              Salaam, Ayesha.{" "}
+              Salaam, {firstName}.{" "}
               <span className="font-serif text-[1.08em] font-medium italic text-leaf">
                 My rescues.
               </span>
@@ -57,12 +71,12 @@ export default function OrdersPage() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-3 rounded-full border-2 border-ink bg-paper py-1.5 pl-1.5 pr-5 shadow-pop-sm">
               <span className="grid h-11 w-11 place-items-center rounded-full border-2 border-ink bg-saffron font-display text-sm font-extrabold">
-                AK
+                {profile.initials}
               </span>
               <div className="leading-tight">
-                <p className="text-sm font-extrabold">Ayesha Khan</p>
+                <p className="text-sm font-extrabold">{profile.name}</p>
                 <p className="text-[0.68rem] font-semibold text-ink-soft">
-                  Foodie · Clifton, Karachi
+                  {profile.roleLabel}
                 </p>
               </div>
             </div>
@@ -78,7 +92,7 @@ export default function OrdersPage() {
 
         {/* Impact stats */}
         <dl className="mt-9 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {customerImpact.map((stat, index) => (
+          {history.impact.map((stat, index) => (
             <div
               key={stat.label}
               className={`rounded-[1.5rem] border-2 border-ink p-5 shadow-pop-sm ${
@@ -98,7 +112,7 @@ export default function OrdersPage() {
           ))}
         </dl>
 
-        <OrdersClient />
+        <OrdersClient view={view} />
 
         {/* Favourite kitchens */}
         <section aria-labelledby="fav-kitchens" className="mt-16">

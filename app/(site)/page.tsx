@@ -7,13 +7,16 @@ import { ImpactSection } from "@/components/home/impact-section";
 import { RestaurantsSection } from "@/components/home/restaurants-section";
 import { Testimonials } from "@/components/home/testimonials";
 import { Ticker } from "@/components/home/ticker";
+import { getDeals } from "@/lib/server/deals";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const deals = await getDeals();
+
   return (
     <>
       <Hero />
       <Ticker />
-      <DealsSection />
+      <DealsSection deals={deals} />
       <HowItWorks />
       <RestaurantsSection />
       <ImpactSection />

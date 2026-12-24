@@ -87,20 +87,27 @@ export function DealDetail({
 }) {
   const { addMany, open } = useCart();
   const { saved, toggleSave } = useSavedDeal(deal.id);
-  const maxQty = Math.max(1, Math.min(4, deal.unitsLeft));
-  const [qty, setQty] = useState(1);
+  const soldOut = deal.unitsLeft <= 0;
+  const maxQty = Math.max(0, Math.min(4, deal.unitsLeft));
+  const [selectedQty, setSelectedQty] = useState(1);
+  const qty = maxQty > 0 ? Math.min(selectedQty, maxQty) : 1;
 
   const discount = Math.round((1 - deal.price / deal.originalPrice) * 100);
-  const claimed = Math.round(
-    ((deal.unitsTotal - deal.unitsLeft) / deal.unitsTotal) * 100,
+  const claimed = Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round(((deal.unitsTotal - deal.unitsLeft) / deal.unitsTotal) * 100),
+    ),
   );
-  const lowStock = deal.unitsLeft <= 4;
+  const lowStock = !soldOut && deal.unitsLeft <= 4;
   const total = deal.price * qty;
   const totalOriginal = deal.originalPrice * qty;
   const totalSaving = totalOriginal - total;
   const inside = insideByCuisine[deal.cuisine];
 
   const reserveNow = () => {
+    if (soldOut) return;
     addMany(deal, qty);
     open();
   };
@@ -257,17 +264,31 @@ export function DealDetail({
             {/* Stock */}
             <div className="mt-5 rounded-2xl border-2 border-ink/10 bg-cream px-4 py-3.5">
               <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                <span className={lowStock ? "text-chili" : "text-leaf"}>
-                  {lowStock
-                    ? `Hurry — only ${deal.unitsLeft} left today`
-                    : `${deal.unitsLeft} of ${deal.unitsTotal} boxes left`}
+                <span
+                  className={
+                    soldOut
+                      ? "text-ink-soft"
+                      : lowStock
+                        ? "text-chili"
+                        : "text-leaf"
+                  }
+                >
+                  {soldOut
+                    ? "Sold out for today — all boxes claimed"
+                    : lowStock
+                      ? `Hurry — only ${deal.unitsLeft} left today`
+                      : `${deal.unitsLeft} of ${deal.unitsTotal} boxes left`}
                 </span>
                 <span className="text-ink-soft">{claimed}% claimed</span>
               </div>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full border-2 border-ink/10 bg-cream-deep">
                 <div
                   className={`h-full rounded-full ${
-                    lowStock ? "bg-chili" : "bg-saffron"
+                    soldOut
+                      ? "bg-ink/25"
+                      : lowStock
+                        ? "bg-chili"
+                        : "bg-saffron"
                   }`}
                   style={{ width: `${claimed}%` }}
                 />
@@ -302,14 +323,16 @@ export function DealDetail({
                   How many boxes?
                 </p>
                 <p className="text-[0.7rem] font-semibold text-ink-soft">
-                  Max {maxQty} per rescue
+                  {soldOut
+                    ? "This box sold out for today"
+                    : `Max ${maxQty} per rescue`}
                 </p>
               </div>
               <div className="inline-flex items-center rounded-full border-2 border-ink bg-paper">
                 <button
                   type="button"
-                  onClick={() => setQty((value) => Math.max(1, value - 1))}
-                  disabled={qty <= 1}
+                  onClick={() => setSelectedQty(Math.max(1, qty - 1))}
+                  disabled={soldOut || qty <= 1}
                   aria-label="Decrease quantity"
                   className="grid h-10 w-10 place-items-center rounded-full transition-colors hover:bg-cream-deep disabled:cursor-not-allowed disabled:opacity-30"
                 >
@@ -319,12 +342,12 @@ export function DealDetail({
                   aria-live="polite"
                   className="w-8 text-center font-display text-base font-extrabold"
                 >
-                  {qty}
+                  {soldOut ? 0 : qty}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQty((value) => Math.min(maxQty, value + 1))}
-                  disabled={qty >= maxQty}
+                  onClick={() => setSelectedQty(Math.min(maxQty, qty + 1))}
+                  disabled={soldOut || qty >= maxQty}
                   aria-label="Increase quantity"
                   className="grid h-10 w-10 place-items-center rounded-full transition-colors hover:bg-cream-deep disabled:cursor-not-allowed disabled:opacity-30"
                 >
@@ -360,11 +383,18 @@ export function DealDetail({
             <button
               type="button"
               onClick={reserveNow}
-              className="group mt-5 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none"
+              disabled={soldOut}
+              className="group mt-5 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop transition-all hover:translate-x-[3px] hover:translate-y-[3px] hover:shadow-none disabled:cursor-not-allowed disabled:border-ink/20 disabled:bg-cream-deep disabled:text-ink-soft disabled:shadow-none disabled:hover:translate-x-0 disabled:hover:translate-y-0"
             >
-              Reserve {qty} {qty === 1 ? "box" : "boxes"} · Rs.{" "}
-              {formatRs(total)}
-              <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+              {soldOut ? (
+                "Sold out for today"
+              ) : (
+                <>
+                  Reserve {qty} {qty === 1 ? "box" : "boxes"} · Rs.{" "}
+                  {formatRs(total)}
+                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+                </>
+              )}
             </button>
 
             <ul className="mt-4 space-y-2 text-xs font-semibold text-ink-soft">
@@ -490,19 +520,26 @@ export function DealDetail({
               {deal.title}
             </p>
             <p className="text-xs font-semibold text-ink-soft">
-              <span className="font-display text-base font-extrabold text-ink">
-                Rs. {formatRs(total)}
-              </span>{" "}
-              · {qty} {qty === 1 ? "box" : "boxes"}
+              {soldOut ? (
+                "Sold out for today"
+              ) : (
+                <>
+                  <span className="font-display text-base font-extrabold text-ink">
+                    Rs. {formatRs(total)}
+                  </span>{" "}
+                  · {qty} {qty === 1 ? "box" : "boxes"}
+                </>
+              )}
             </p>
           </div>
           <button
             type="button"
             onClick={reserveNow}
-            className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
+            disabled={soldOut}
+            className="inline-flex h-12 shrink-0 items-center gap-2 rounded-full border-2 border-ink bg-saffron px-5 font-display text-sm font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:cursor-not-allowed disabled:border-ink/20 disabled:bg-cream-deep disabled:text-ink-soft disabled:shadow-none disabled:hover:translate-x-0 disabled:hover:translate-y-0"
           >
-            Reserve now
-            <ArrowRight className="h-4 w-4" />
+            {soldOut ? "Sold out" : "Reserve now"}
+            {!soldOut && <ArrowRight className="h-4 w-4" />}
           </button>
         </div>
       </div>

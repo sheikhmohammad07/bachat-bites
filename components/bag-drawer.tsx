@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { reserveBagAction } from "@/app/actions/orders";
 import { useCart } from "@/components/cart-provider";
 import {
   ArrowRight,
@@ -15,8 +17,17 @@ import {
   Trash,
 } from "@/components/icons";
 import { formatRs } from "@/lib/data";
+import type { ReservationReceipt } from "@/lib/orders";
 
-type Receipt = { code: string; total: number; savings: number; count: number };
+function createIdempotencyKey() {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `bag-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 export function BagDrawer() {
   const {
@@ -31,13 +42,28 @@ export function BagDrawer() {
     isOpen,
     close,
   } = useCart();
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receipt, setReceipt] = useState<ReservationReceipt | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    signature: string;
+  } | null>(null);
+  const [isPending, startTransition] = useTransition();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const attemptRef = useRef<{ signature: string; key: string } | null>(null);
+  const linesSignature = lines
+    .map(({ deal, qty }) => `${deal.id}:${qty}`)
+    .join("|");
+  // Hide stale errors as soon as the bag changes, without an effect.
+  const errorMessage =
+    error && error.signature === linesSignature ? error.message : null;
 
   // Reset the receipt shortly after closing, so reopening never shows a stale one.
   useEffect(() => {
     if (isOpen) return;
-    const resetTimer = window.setTimeout(() => setReceipt(null), 360);
+    const resetTimer = window.setTimeout(() => {
+      setReceipt(null);
+      setError(null);
+    }, 360);
     return () => window.clearTimeout(resetTimer);
   }, [isOpen]);
 
@@ -63,10 +89,46 @@ export function BagDrawer() {
   }, [isOpen, close]);
 
   const confirmReservation = () => {
-    if (lines.length === 0) return;
-    const code = `BB-${Math.floor(1000 + Math.random() * 9000)}`;
-    setReceipt({ code, total: subtotal, savings, count });
-    clear();
+    if (lines.length === 0 || isPending) return;
+    setError(null);
+
+    // A new bag means a new reservation attempt; keep the key stable only while
+    // the exact same bag is being retried (e.g. after a dropped response).
+    if (attemptRef.current?.signature !== linesSignature) {
+      attemptRef.current = {
+        signature: linesSignature,
+        key: createIdempotencyKey(),
+      };
+    }
+    const key = attemptRef.current.key;
+    const items = lines.map(({ deal, qty }) => ({
+      dealId: deal.id,
+      qty,
+    }));
+
+    startTransition(async () => {
+      try {
+        const result = await reserveBagAction({
+          items,
+          idempotencyKey: key,
+        });
+
+        if (!result.ok) {
+          setError({ message: result.error, signature: linesSignature });
+          return;
+        }
+
+        setReceipt(result.receipt);
+        clear();
+      } catch (actionError) {
+        console.error("[bag] reserve action failed", actionError);
+        setError({
+          message:
+            "We couldn’t reach the kitchen just now. Check your connection and try again — your bag is still saved.",
+          signature: linesSignature,
+        });
+      }
+    });
   };
 
   const browseDeals = () => {
@@ -172,19 +234,47 @@ export function BagDrawer() {
                 </div>
               </div>
 
+              {receipt.items.length > 0 && (
+                <ul className="mt-4 w-full space-y-1.5 rounded-2xl border-2 border-ink/10 bg-paper px-4 py-3 text-left text-xs font-semibold">
+                  {receipt.items.map((item, index) => (
+                    <li
+                      key={`${index}-${item.title}`}
+                      className="flex items-start justify-between gap-3"
+                    >
+                      <span className="min-w-0">
+                        {item.qty} × {item.title}
+                      </span>
+                      <span className="shrink-0 text-ink-soft">
+                        {item.pickup}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
               <p className="mt-4 text-xs leading-relaxed text-ink-soft/80">
-                This is a demo checkout for the prototype — no payment has been
-                taken. In the live app you&apos;d get an SMS with this code and
-                the kitchen&apos;s location.
+                Pay at pickup — nothing has been charged yet. Your code is
+                saved in My orders, and the kitchen starts packing closer to
+                your pickup window.
               </p>
 
-              <button
-                type="button"
-                onClick={close}
-                className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-ink px-6 font-display text-sm font-bold text-cream transition-colors hover:bg-leaf"
-              >
-                Done
-              </button>
+              <div className="mt-6 flex w-full flex-col gap-2.5">
+                <Link
+                  href="/orders"
+                  onClick={close}
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-sm font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
+                >
+                  View my orders
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={close}
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-paper px-6 font-display text-sm font-bold text-ink transition-colors hover:bg-cream-deep"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         ) : lines.length === 0 ? (
@@ -215,7 +305,7 @@ export function BagDrawer() {
             <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
               <ul className="space-y-4">
                 {lines.map(({ deal, qty }) => {
-                  const cap = Math.min(4, deal.unitsLeft);
+                  const cap = Math.max(0, Math.min(4, deal.unitsLeft));
                   return (
                     <li
                       key={deal.id}
@@ -322,13 +412,33 @@ export function BagDrawer() {
                 </div>
               </div>
 
+              {errorMessage && (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-2xl border-2 border-chili bg-chili-soft px-4 py-3 text-xs font-bold leading-relaxed text-ink"
+                >
+                  {errorMessage}
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={confirmReservation}
-                className="mt-4 inline-flex h-13 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none"
+                disabled={isPending}
+                aria-busy={isPending}
+                className="mt-4 inline-flex h-13 w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-saffron px-6 font-display text-base font-bold text-ink shadow-pop-sm transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none disabled:cursor-wait disabled:border-ink/20 disabled:bg-cream-deep disabled:text-ink-soft disabled:shadow-none disabled:hover:translate-x-0 disabled:hover:translate-y-0"
               >
-                Confirm reservation
-                <ArrowRight className="h-5 w-5" />
+                {isPending ? (
+                  <>
+                    Locking in your boxes
+                    <Clock className="h-5 w-5 motion-safe:animate-spin" />
+                  </>
+                ) : (
+                  <>
+                    Confirm reservation
+                    <ArrowRight className="h-5 w-5" />
+                  </>
+                )}
               </button>
               <p className="mt-2.5 text-center text-[0.7rem] font-semibold text-ink-soft">
                 Pay online or cash at pickup · No hidden fees

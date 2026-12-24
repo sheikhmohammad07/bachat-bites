@@ -49,7 +49,11 @@ const PHOTO = {
   salad: "1546069901-ba9599a7e63c",
 } as const;
 
-export const deals: Deal[] = [
+/**
+ * Seed data only. Storefronts read live deals through the MongoDB data access
+ * layer (`lib/server/deals.ts`); `npm run db:seed` loads this list into MongoDB.
+ */
+export const seedDeals: Deal[] = [
   {
     id: "khi-biryani-jumbo",
     title: "Chicken Biryani Jumbo Box",

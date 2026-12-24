@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { DealCard } from "@/components/deal-card";
 import { ArrowRight, Close, Search, Sparkle } from "@/components/icons";
-import { categories, deals, type Category, type Deal } from "@/lib/data";
+import { categories, type Category, type Deal } from "@/lib/data";
 
 type SortKey = "recommended" | "price-low" | "saving" | "closest" | "rating";
 
@@ -19,7 +19,7 @@ function savingOf(deal: Deal) {
   return deal.originalPrice - deal.price;
 }
 
-export function DealsBrowser() {
+export function DealsBrowser({ deals }: { deals: Deal[] }) {
   const [category, setCategory] = useState<Category>("All");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("recommended");
@@ -63,7 +63,7 @@ export function DealsBrowser() {
         });
     }
     return sorted;
-  }, [category, query, sort]);
+  }, [category, query, sort, deals]);
 
   const hasFilters = category !== "All" || query.trim() !== "";
   const clearFilters = () => {

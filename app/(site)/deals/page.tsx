@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Store,
 } from "@/components/icons";
-import { deals } from "@/lib/data";
+import { getDeals } from "@/lib/server/deals";
 
 export const metadata: Metadata = {
   title: "Today’s deals in Karachi — Bachat Bites",
@@ -27,7 +27,8 @@ const neighbourhoods = [
   "PECHS",
 ];
 
-export default function DealsPage() {
+export default async function DealsPage() {
+  const deals = await getDeals();
   const totalUnitsLeft = deals.reduce((sum, deal) => sum + deal.unitsLeft, 0);
 
   return (
@@ -129,7 +130,7 @@ export default function DealsPage() {
         </div>
       </section>
 
-      <DealsBrowser />
+      <DealsBrowser deals={deals} />
     </div>
   );
 }
