@@ -13,8 +13,15 @@ type DealPageProps = {
 };
 
 export async function generateStaticParams() {
-  const ids = await getActiveDealIds();
-  return ids.map((id) => ({ id }));
+  try {
+    const ids = await getActiveDealIds();
+    return ids.map((id) => ({ id }));
+  } catch (error) {
+    // Builds can run without a reachable/seeded database (e.g. preview envs).
+    // Skip prerendering deal params; pages render on demand at request time.
+    console.warn("[deals] Skipping static deal params:", error);
+    return [];
+  }
 }
 
 export async function generateMetadata({

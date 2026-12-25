@@ -3,7 +3,7 @@ import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { COLLECTIONS, getDb } from "@/lib/db";
 import type { DealDoc } from "@/lib/db-types";
-import type { Deal } from "@/lib/data";
+import { seedDeals, type Deal } from "@/lib/data";
 
 export const DEALS_CACHE_TAG = "deals";
 
@@ -29,6 +29,11 @@ function toDeal(doc: DealDoc): Deal {
   };
 }
 
+function warnDealsFallback(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`[deals] Using seed deals fallback: ${message}`);
+}
+
 /**
  * Live boxes that can still be reserved. Cached and tagged so Server Actions
  * can refresh stock immediately with `updateTag("deals")`.
@@ -38,14 +43,20 @@ export async function getDeals(): Promise<Deal[]> {
   cacheLife("minutes");
   cacheTag(DEALS_CACHE_TAG);
 
-  const db = await getDb();
-  const docs = await db
-    .collection<DealDoc>(COLLECTIONS.deals)
-    .find({ active: true, unitsLeft: { $gt: 0 } })
-    .sort({ sortOrder: 1, _id: 1 })
-    .toArray();
+  try {
+    const db = await getDb();
+    const docs = await db
+      .collection<DealDoc>(COLLECTIONS.deals)
+      .find({ active: true, unitsLeft: { $gt: 0 } })
+      .sort({ sortOrder: 1, _id: 1 })
+      .toArray();
 
-  return docs.map(toDeal);
+    return docs.map(toDeal);
+  } catch (error) {
+    // Keep public storefront renderable when DB/env is missing in preview builds.
+    warnDealsFallback(error);
+    return seedDeals.filter((deal) => deal.unitsLeft > 0);
+  }
 }
 
 export async function getActiveDealIds(): Promise<string[]> {
@@ -53,14 +64,19 @@ export async function getActiveDealIds(): Promise<string[]> {
   cacheLife("minutes");
   cacheTag(DEALS_CACHE_TAG);
 
-  const db = await getDb();
-  const docs = await db
-    .collection<Pick<DealDoc, "_id">>(COLLECTIONS.deals)
-    .find({ active: true }, { projection: { _id: 1 } })
-    .sort({ sortOrder: 1, _id: 1 })
-    .toArray();
+  try {
+    const db = await getDb();
+    const docs = await db
+      .collection<Pick<DealDoc, "_id">>(COLLECTIONS.deals)
+      .find({ active: true }, { projection: { _id: 1 } })
+      .sort({ sortOrder: 1, _id: 1 })
+      .toArray();
 
-  return docs.map((doc) => doc._id);
+    return docs.map((doc) => doc._id);
+  } catch (error) {
+    warnDealsFallback(error);
+    return seedDeals.map((deal) => deal.id);
+  }
 }
 
 /**
@@ -74,12 +90,17 @@ export async function getDealById(id: string): Promise<Deal | null> {
 
   if (id.length === 0 || id.length > 120) return null;
 
-  const db = await getDb();
-  const doc = await db
-    .collection<DealDoc>(COLLECTIONS.deals)
-    .findOne({ _id: id, active: true });
+  try {
+    const db = await getDb();
+    const doc = await db
+      .collection<DealDoc>(COLLECTIONS.deals)
+      .findOne({ _id: id, active: true });
 
-  return doc ? toDeal(doc) : null;
+    return doc ? toDeal(doc) : null;
+  } catch (error) {
+    warnDealsFallback(error);
+    return seedDeals.find((deal) => deal.id === id) ?? null;
+  }
 }
 
 /** Same-cuisine first, then closest to the buyer. */
